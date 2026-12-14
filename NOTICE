@@ -1,0 +1,11 @@
+Splash 简体中文界面 / Splash Simplified Chinese localization
+Unofficial community modification for Splash 1.8.1 (1725).
+Base project: https://github.com/incoai/splash
+Upstream commit: 2589261feaeb32d6b50e64ae95ca90ea1c9f4e4d
+Splash: Copyright © Inco AI. Apache License 2.0.
+
+The patch modifies the Swift desktop interface, transcript resources,
+suggested-model descriptions and browser chat interface for Simplified
+Chinese. The installer changes the copy's display name and localization
+metadata, and signs that copy locally. This project is not endorsed by
+Inco AI. The upstream runtime and third-party notices stay in the app.

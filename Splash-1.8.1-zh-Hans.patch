@@ -1,0 +1,3068 @@
+diff --git a/app/Sources/Splash/AppState.swift b/app/Sources/Splash/AppState.swift
+index b186809..cd80c0d 100644
+--- a/app/Sources/Splash/AppState.swift
++++ b/app/Sources/Splash/AppState.swift
+@@ -199,12 +199,12 @@ final class AppState {
+     var serverStatus: ServerStatus {
+         switch server.phase {
+         case .stopped:
+-            return ServerStatus(look: .off, phrase: "Not running")
++            return ServerStatus(look: .off, phrase: "未运行")
+         case .starting:
+             return ServerStatus(look: .loading, phrase: server.stepPhrase, note: server.step.note)
+         case .stopping:
+-            guard let next = server.next else { return ServerStatus(look: .off, phrase: "Stopping…") }
+-            return ServerStatus(look: .off, phrase: next == server.model ? "Restarting…" : "Switching to \(displayName(of: next))…")
++            guard let next = server.next else { return ServerStatus(look: .off, phrase: "正在停止…") }
++            return ServerStatus(look: .off, phrase: next == server.model ? "正在重启…" : "正在切换到 \(displayName(of: next))…")
+         case .ready:
+             let look: MarkLook = switch server.serving {
+             case .running: .on
+@@ -213,7 +213,7 @@ final class AppState {
+             }
+             return ServerStatus(look: look, phrase: server.serving.rawValue)
+         case .failed:
+-            return ServerStatus(look: .failed, phrase: "Ran into a problem")
++            return ServerStatus(look: .failed, phrase: "遇到问题")
+         }
+     }
+ 
+@@ -227,7 +227,7 @@ final class AppState {
+     }
+ 
+     private func sentence(_ phrase: String) -> String {
+-        guard server.phase != .stopped, let model = server.model else { return "No model running" }
++        guard server.phase != .stopped, let model = server.model else { return "当前没有运行中的模型" }
+         return "\(displayName(of: model)) · \(phrase)"
+     }
+ 
+@@ -291,18 +291,18 @@ final class AppState {
+         // The shell's Hugging Face settings, read beside the checks, for all the app runs after them.
+         let shellSettings = Task { await Runtime.readShellSettings(drawer.shell()) }
+         if let reason = await runtime.unsupportedReason() {
+-            blocker = Blocker(title: "This Mac Can’t Run Splash", symbol: "exclamationmark.triangle", message: reason)
++            blocker = Blocker(title: "这台 Mac 无法运行 Splash", symbol: "exclamationmark.triangle", message: reason)
+             return
+         }
+         if Self.mustMoveToApplications(Bundle.main.bundleURL) {
+-            blocker = Blocker(title: "Move Splash to Applications", symbol: "externaldrive",
+-                              message: "Splash can’t run from the disk image. Drag it to your Applications folder, then open it from there.")
++            blocker = Blocker(title: "请将 Splash 移到“应用程序”", symbol: "externaldrive",
++                              message: "无法从磁盘映像运行 Splash。请将它拖入“应用程序”文件夹，然后从那里打开。")
+             return
+         }
+         runtime.shellSettings.set(await shellSettings.value)
+         // Every program of the runtime refuses a data folder it can't keep its data in.
+         if let problem = runtime.dataProblem {
+-            blocker = Blocker(title: "Splash Can’t Use Its Data Folder", symbol: "folder.badge.questionmark", message: problem)
++            blocker = Blocker(title: "Splash 无法访问数据文件夹", symbol: "folder.badge.questionmark", message: problem)
+             return
+         }
+         // The drafts of chats gone since, deleted by another copy of the app, go, unless a chat
+@@ -313,8 +313,8 @@ final class AppState {
+         // the window shows the models, so that it lists from the first only those it offers.
+         let served = Task { await runtime.families() }
+         await listed()
+-        await installer.stopLeftover { self.launchWait = "Stopping the download Splash left running…" }
+-        await server.stopLeftover { self.launchWait = "Stopping the model Splash left running…" }
++        await installer.stopLeftover { self.launchWait = "正在停止上次未完成的下载…" }
++        await server.stopLeftover { self.launchWait = "正在停止上次未关闭的模型…" }
+         families = await served.value
+         server.families = families
+         launchWait = nil
+@@ -457,13 +457,13 @@ final class AppState {
+         var message: String? {
+             var lines: [String] = []
+             if requests > 0, let model {
+-                lines.append("\(model) is answering \(requests == 1 ? "a request" : "\(requests) requests").")
++                lines.append("\(model) 正在处理 \(requests) 个请求。")
+             }
+             if let download {
+-                lines.append("\(download) is still downloading. If you quit, it stops. Download it again later to go on: the files it finished are kept.")
++                lines.append("\(download) 仍在下载，退出将中断下载。已完成的文件会保留，稍后可继续下载。")
+             }
+             if programs > 0 {
+-                lines.append(programs == 1 ? "A terminal is running a program." : "\(programs) terminals are running programs.")
++                lines.append(programs == 1 ? "有一个终端正在运行程序。" : "有 \(programs) 个终端正在运行程序。")
+             }
+             return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
+         }
+@@ -549,7 +549,7 @@ final class AppState {
+                                               limits: Server.Limits?) -> String? {
+         guard !attachments.isEmpty else { return nil }
+         let pdfs = attachments.filter { $0.kind == .pdf }
+-        guard vision else { return pdfs.isEmpty ? "This model can’t see images" : "This model can’t read PDFs" }
++        guard vision else { return pdfs.isEmpty ? "此模型不支持图片" : "此模型不支持 PDF" }
+         guard let limits else { return nil }
+         // What a request takes of attachments together: their PDFs' bytes and pages; images, each of
+         // a PDF's pages one; and their bytes, sent as base64, a third larger.
+@@ -558,39 +558,39 @@ final class AppState {
+         let images = { (all: [Attachment]) in all.reduce(0) { $0 + ($1.kind == .pdf ? $1.pages ?? 1 : 1) } }
+         let encoded = { (all: [Attachment]) in (all.reduce(0) { $0 + $1.bytes } + 2) / 3 * 4 }
+         if let pdf = pdfs.first(where: { $0.bytes > limits.pdf_bytes }) {
+-            return "\(pdf.name ?? "This PDF") is larger than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit"
++            return "\(pdf.name ?? "此 PDF") 超过模型大小上限 \(Format.size(Int64(limits.pdf_bytes)))"
+         }
+         if let pdf = pdfs.first(where: { ($0.pages ?? 0) > limits.pdf_pages }) {
+-            return "\(pdf.name ?? "This PDF") has more than the model’s \(limits.pdf_pages) pages"
++            return "\(pdf.name ?? "此 PDF") 超过模型页数上限 \(limits.pdf_pages)"
+         }
+         if pdfBytes(attachments) > limits.pdf_bytes {
+-            return "These PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit"
++            return "PDF 总大小超过模型上限 \(Format.size(Int64(limits.pdf_bytes)))"
+         }
+         if attachments.contains(where: { $0.kind == .image && $0.bytes > limits.image_bytes }) {
+-            return "An image is larger than the model’s \(Format.size(Int64(limits.image_bytes))) limit"
++            return "图片大小超过模型上限 \(Format.size(Int64(limits.image_bytes)))"
+         }
+         if images(attachments) > limits.images {
+-            return "The images and PDF pages are more than the model’s \(limits.images)"
++            return "图片和 PDF 总页数超过模型上限 \(limits.images)"
+         }
+         if pdfPages(attachments) > limits.pdf_pages {
+-            return "These PDFs have more pages together than the model’s \(limits.pdf_pages)"
++            return "PDF 总页数超过模型上限 \(limits.pdf_pages)"
+         }
+         if encoded(attachments) > limits.request_bytes {
+-            return "The attachments are larger than one message to the model takes"
++            return "附件总大小超过模型的单条消息上限"
+         }
+         // With the chat's earlier ones, which a new chat leaves behind.
+         let carried = earlier + attachments
+         if pdfBytes(carried) > limits.pdf_bytes {
+-            return "This chat’s PDFs are larger together than the model’s \(Format.size(Int64(limits.pdf_bytes))) limit. Start a new chat to attach more."
++            return "对话中的 PDF 总大小超过模型上限 \(Format.size(Int64(limits.pdf_bytes)))。请新建对话以添加更多附件。"
+         }
+         if images(carried) > limits.images {
+-            return "This chat’s images and PDF pages are more than the model’s \(limits.images). Start a new chat to attach more."
++            return "对话中的图片和 PDF 总页数超过模型上限 \(limits.images)。请新建对话以添加更多附件。"
+         }
+         if pdfPages(carried) > limits.pdf_pages {
+-            return "This chat’s PDFs have more pages together than the model’s \(limits.pdf_pages). Start a new chat to attach more."
++            return "对话中的 PDF 总页数超过模型上限 \(limits.pdf_pages)。请新建对话以添加更多附件。"
+         }
+         if encoded(carried) > limits.request_bytes {
+-            return "This chat’s attachments are larger than one message to the model takes. Start a new chat to attach more."
++            return "对话中的附件总大小超过单条消息上限。请新建对话以添加更多附件。"
+         }
+         return nil
+     }
+@@ -683,9 +683,9 @@ final class AppState {
+         let panel = NSOpenPanel()
+         panel.canChooseDirectories = true
+         panel.canChooseFiles = false
+-        panel.prompt = "Choose"
+-        let gone = missing ? agentFolder.map { "“\($0.lastPathComponent)” can’t be found. " } ?? "" : ""
+-        panel.message = gone + "Choose the project folder the coding agents work in."
++        panel.prompt = "选择"
++        let gone = missing ? agentFolder.map { "找不到“\($0.lastPathComponent)”。" } ?? "" : ""
++        panel.message = gone + "请选择编程助手使用的项目文件夹。"
+         panel.directoryURL = agentFolder
+         NSApp.activate()
+         guard panel.runModal() == .OK, let folder = panel.url else { return false }
+diff --git a/app/Sources/Splash/ChatContext.swift b/app/Sources/Splash/ChatContext.swift
+index 383882b..9ddedc4 100644
+--- a/app/Sources/Splash/ChatContext.swift
++++ b/app/Sources/Splash/ChatContext.swift
+@@ -21,15 +21,15 @@ struct ContextUsage: Equatable, Sendable {
+     /// The exact figures: 12,345 of 262,144 tokens · 5%.
+     var summary: String {
+         let share = (Double(input) / Double(max(1, limit))).formatted(.percent.precision(.fractionLength(0)))
+-        return "\(input.formatted()) of \(limit.formatted()) tokens · \(share)"
++        return "已用 \(input.formatted()) / \(limit.formatted()) 个词元 · \(share)"
+     }
+ 
+     /// What a prompt short of room means for the reply, nil while there is room.
+     var note: String? {
+         switch level {
+         case .normal: nil
+-        case .tight: "\((limit - input).formatted()) tokens are left for thinking and the reply."
+-        case .full: "Too long for the model’s context. Start a new chat, or shorten the message."
++        case .tight: "还可使用 \((limit - input).formatted()) 个词元进行思考和回答。"
++        case .full: "超出模型上下文长度，请新建对话或缩短消息。"
+         }
+     }
+ 
+diff --git a/app/Sources/Splash/ChatScreen.swift b/app/Sources/Splash/ChatScreen.swift
+index 0a6b210..c6d11a9 100644
+--- a/app/Sources/Splash/ChatScreen.swift
++++ b/app/Sources/Splash/ChatScreen.swift
+@@ -40,18 +40,18 @@ struct ChatScreen: View {
+                 .sharedBackgroundVisibility(.hidden)
+             }
+         }
+-        .alert("Rename Chat", isPresented: Binding(
++        .alert("重命名对话", isPresented: Binding(
+             get: { renaming != nil }, set: { if !$0 { renaming = nil } }
+         ), presenting: renaming) { conversation in
+-            TextField("Name", text: $name)
+-            Button("Rename") { state.chats.rename(conversation.id, to: name) }
++            TextField("名称", text: $name)
++            Button("重命名") { state.chats.rename(conversation.id, to: name) }
+                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+-            Button("Cancel", role: .cancel) {}
++            Button("取消", role: .cancel) {}
+         }
+         .confirmationDialog(deletion?.title ?? "", isPresented: Binding(
+             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+         ), presenting: deletion) { deletion in
+-            Button("Delete", role: .destructive) {
++            Button("删除", role: .destructive) {
+                 state.delete(deletion.ids)
+                 // Those picked, deleted, end the picking; another chat deleted leaves the rest.
+                 if picked == deletion.ids { picked = nil } else { picked?.subtract(deletion.ids) }
+@@ -64,12 +64,12 @@ struct ChatScreen: View {
+     /// What can be done with a chat, as its title in the window's top row, its row's menu and a right
+     /// click on its row give it: pin it to the list's top, or take it off there; rename it; delete it.
+     @ViewBuilder private func actions(for conversation: Conversation) -> some View {
+-        Button(conversation.pinned == nil ? "Pin" : "Unpin") { state.chats.pin(conversation.id, conversation.pinned == nil) }
+-        Button("Rename…") {
++        Button(conversation.pinned == nil ? "置顶" : "取消置顶") { state.chats.pin(conversation.id, conversation.pinned == nil) }
++        Button("重命名…") {
+             name = conversation.title
+             renaming = conversation
+         }
+-        Button("Delete…", role: .destructive) { deletion = ChatDeletion([conversation]) }
++        Button("删除…", role: .destructive) { deletion = ChatDeletion([conversation]) }
+     }
+ }
+ 
+@@ -124,7 +124,7 @@ private struct ChatTitle<Actions: View>: View {
+     private var menu: some View {
+         Menu(content: actions) {
+             HStack(spacing: 5) {
+-                Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
++                Text(conversation.title.isEmpty ? "新建对话" : conversation.title)
+                     .font(.body.weight(.medium))
+                     .lineLimit(1)
+                 Image(systemName: "chevron.down")
+@@ -137,9 +137,9 @@ private struct ChatTitle<Actions: View>: View {
+         .menuStyle(.button)
+         .buttonStyle(HoverStyle(padding: EdgeInsets()))
+         .menuIndicator(.hidden)
+-        .help("Pin, Rename or Delete This Chat")
+-        .accessibilityLabel(conversation.title.isEmpty ? "New Chat" : conversation.title)
+-        .accessibilityHint("Pins, renames or deletes this chat")
++        .help("置顶、重命名或删除此对话")
++        .accessibilityLabel(conversation.title.isEmpty ? "新建对话" : conversation.title)
++        .accessibilityHint("置顶、重命名或删除此对话")
+     }
+ }
+ 
+@@ -246,11 +246,11 @@ struct ChatDeletion {
+     init(_ chats: [Conversation]) {
+         ids = Set(chats.map(\.id))
+         if chats.count == 1 {
+-            title = "Delete this chat?"
+-            message = "“\(chats[0].title)” will be deleted from this Mac."
++            title = "要删除此对话吗？"
++            message = "将从本机删除“\(chats[0].title)”。"
+         } else {
+-            title = "Delete \(chats.count) chats?"
+-            message = "They will be deleted from this Mac."
++            title = "要删除这 \(chats.count) 个对话吗？"
++            message = "这些对话将从本机删除。"
+         }
+     }
+ }
+@@ -262,12 +262,12 @@ struct ChatSection: Identifiable {
+ 
+         var title: String {
+             switch self {
+-            case .pinned: "Pinned"
+-            case .today: "Today"
+-            case .yesterday: "Yesterday"
+-            case .week: "Previous 7 Days"
+-            case .month: "Previous 30 Days"
+-            case .older: "Older"
++            case .pinned: "已置顶"
++            case .today: "今天"
++            case .yesterday: "昨天"
++            case .week: "过去 7 天"
++            case .month: "过去 30 天"
++            case .older: "更早"
+             }
+         }
+     }
+@@ -320,18 +320,18 @@ private struct ChatList<Actions: View>: View {
+                 state.newChat()
+                 state.draft.focus()
+             } label: {
+-                Label("New Chat", systemImage: "plus")
++                Label("新建对话", systemImage: "plus")
+                     .frame(maxWidth: .infinity, alignment: .leading)
+                     .contentShape(.rect)
+             }
+             .buttonStyle(HoverStyle(padding: EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
+-            .help("New Chat (⌘N)")
++            .help("新建对话 (⌘N)")
+             .padding(.horizontal, 10)
+             .padding(.top, 10)
+             .padding(.bottom, 4)
+             HStack(spacing: 6) {
+                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+-                TextField("Search", text: $query, prompt: Text("Search"))
++                TextField("搜索", text: $query, prompt: Text("搜索"))
+                     .textFieldStyle(.plain)
+                     // Esc clears it, as it does a search field.
+                     .onExitCommand { query = "" }
+@@ -340,8 +340,8 @@ private struct ChatList<Actions: View>: View {
+                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                     }
+                     .buttonStyle(.plain)
+-                    .help("Clear Search")
+-                    .accessibilityLabel("Clear Search")
++                    .help("清空搜索")
++                    .accessibilityLabel("清空搜索")
+                 }
+             }
+             .padding(.horizontal, 8)
+@@ -367,13 +367,13 @@ private struct ChatList<Actions: View>: View {
+     private func picking(_ picked: Set<UUID>, shown: [Conversation]) -> some View {
+         let all = !shown.isEmpty && shown.allSatisfy { picked.contains($0.id) }
+         return HStack(spacing: 2) {
+-            Button(all ? "Deselect All" : "Select All") { self.picked = all ? [] : Set(shown.map(\.id)) }
++            Button(all ? "取消全选" : "全选") { self.picked = all ? [] : Set(shown.map(\.id)) }
+                 .disabled(shown.isEmpty)
+             Spacer()
+             // The chats picked that the search shows.
+-            Button("Delete") { deletion = ChatDeletion(shown.filter { picked.contains($0.id) }) }
++            Button("删除") { deletion = ChatDeletion(shown.filter { picked.contains($0.id) }) }
+                 .disabled(!shown.contains { picked.contains($0.id) })
+-            Button("Done") { self.picked = nil }
++            Button("完成") { self.picked = nil }
+         }
+         .buttonStyle(.hover)
+         .padding(.horizontal, 12)
+@@ -384,9 +384,9 @@ private struct ChatList<Actions: View>: View {
+     /// what is searched for, which the search field's button clears.
+     private var empty: some View {
+         VStack(spacing: 4) {
+-            Text(query.isEmpty ? "No Chats Yet" : "No Results for “\(query)”")
++            Text(query.isEmpty ? "暂无对话" : "未找到“\(query)”")
+                 .font(.callout.weight(.medium))
+-            Text(query.isEmpty ? "Chats show here once they have a message." : "Check the spelling or try a new search.")
++            Text(query.isEmpty ? "发送消息后，对话将显示在这里。" : "请检查拼写或尝试其他关键词。")
+                 .font(.caption)
+         }
+         .foregroundStyle(.secondary)
+@@ -434,7 +434,7 @@ private struct ChatList<Actions: View>: View {
+                             actions(conversation)
+                             if picked == nil {
+                                 Divider()
+-                                Button("Select") { picked = [id] }
++                                Button("选择") { picked = [id] }
+                             }
+                         }
+                     }
+@@ -471,11 +471,11 @@ private struct ChatRow<Actions: View>: View {
+                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                         .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                 }
+-                Text(conversation.title.isEmpty ? "New Chat" : conversation.title)
++                Text(conversation.title.isEmpty ? "新建对话" : conversation.title)
+                     .lineLimit(1)
+                     .frame(maxWidth: .infinity, alignment: .leading)
+                 if answering && !more {
+-                    ProgressView().controlSize(.mini).accessibilityLabel("Answering")
++                    ProgressView().controlSize(.mini).accessibilityLabel("正在回答")
+                 }
+             }
+             .contentShape(.rect)
+@@ -558,7 +558,7 @@ private struct ConversationView: View {
+     private func page(_ conversation: Conversation) -> TranscriptPage {
+         let server = state.server
+         let askAgain = TranscriptPage.AskAgain(enabled: server.answers && state.chats.streaming == nil,
+-                                               help: "Ask \(server.model.map(state.displayName(of:)) ?? "the model") Again")
++                                               help: "重新询问 \(server.model.map(state.displayName(of:)) ?? "当前模型")")
+         return TranscriptPage(conversation, askAgain: askAgain, name: state.displayName(of:))
+     }
+ }
+diff --git a/app/Sources/Splash/Chats.swift b/app/Sources/Splash/Chats.swift
+index eb2c45b..7477243 100644
+--- a/app/Sources/Splash/Chats.swift
++++ b/app/Sources/Splash/Chats.swift
+@@ -70,7 +70,7 @@ struct Attachment: Codable, Identifiable, Equatable, Sendable {
+ 
+     /// Its pages, where they are known, and its size, as a PDF's chip says them.
+     var details: String {
+-        [pages.map { $0 == 1 ? "1 page" : "\($0) pages" }, Format.size(Int64(bytes))].compactMap { $0 }.joined(separator: " · ")
++        [pages.map { $0 == 1 ? "1 页" : "\($0) 页" }, Format.size(Int64(bytes))].compactMap { $0 }.joined(separator: " · ")
+     }
+ }
+ 
+@@ -336,7 +336,7 @@ final class ChatStore {
+     /// A chat's title until the model sums it up (`title`): the first line of its first message,
+     /// or, for attachments alone, the first PDF's name, else Image.
+     static func firstLine(_ text: String, attachments: [Attachment] = []) -> String {
+-        let line = text.split(separator: "\n").first.map(String.init) ?? attachments.lazy.compactMap(\.name).first ?? "Image"
++        let line = text.split(separator: "\n").first.map(String.init) ?? attachments.lazy.compactMap(\.name).first ?? "图片"
+         return String(line.prefix(80))
+     }
+ 
+@@ -434,7 +434,7 @@ final class ChatStore {
+                     answer.reasoningTokens = delta.reasoningTokens ?? answer.reasoningTokens
+                     read = delta.read ?? read
+                     // Asked for no limit, a reply runs to the end of the context.
+-                    if delta.cut { answer.error = "The reply reached the end of the model’s context." }
++                    if delta.cut { answer.error = "回复已达到模型的上下文上限。" }
+                     // An answer asked again is its chat's once it says something.
+                     if !answer.isEmpty { self?.keep() }
+                     // A redraw per token would be wasted work: the page lets out what comes at an
+@@ -539,7 +539,7 @@ final class ChatStore {
+         for index in conversation.messages.indices where conversation.messages[index].role == .assistant
+             && conversation.messages[index].isEmpty && conversation.messages[index].error == nil
+             && conversation.messages[index].stopped != true {
+-            conversation.messages[index].error = "The reply was interrupted."
++            conversation.messages[index].error = "回复已中断。"
+         }
+         return conversation
+     }
+@@ -581,7 +581,7 @@ enum ChatClient {
+         }
+         struct Count: Decodable { let input_tokens: Int }
+         guard let count = try? JSONDecoder().decode(Count.self, from: data), count.input_tokens >= 0 else {
+-            throw Failure(errorDescription: "The model returned an invalid token count.")
++            throw Failure(errorDescription: "模型返回的词元数无效。")
+         }
+         return count.input_tokens
+     }
+@@ -634,7 +634,7 @@ enum ChatClient {
+                         case nil: continue
+                         }
+                     }
+-                    throw Failure(errorDescription: "The connection closed before the reply ended.")
++                    throw Failure(errorDescription: "回复完成前连接已断开。")
+                 } catch {
+                     continuation.finish(throwing: error)
+                 }
+@@ -778,10 +778,10 @@ enum ChatClient {
+         guard let problem = try? JSONDecoder().decode(Body.self, from: data).error else { return nil }
+         guard problem.code == "context_length_exceeded", problem.message.hasPrefix("prompt exceeds the context window")
+         else { return problem.message }
+-        let context = server.context.map { "the model’s \(ContextLength.figure($0))-token context" } ?? "the model’s context"
++        let context = server.context.map { "模型的上下文上限（\(ContextLength.figure($0)) 个词元）" } ?? "模型的上下文上限"
+         // A new chat leaves the earlier messages behind; a first message has none to leave.
+-        return messages.count == 1 ? "This message is longer than \(context)."
+-            : "This chat is longer than \(context). Start a new chat to continue."
++        return messages.count == 1 ? "消息超过了\(context)。"
++            : "本次对话超过了\(context)，请新建对话后继续。"
+     }
+ 
+     /// What a model that sees no attachments is told in their place.
+diff --git a/app/Sources/Splash/Composer.swift b/app/Sources/Splash/Composer.swift
+index a2e692b..25521b0 100644
+--- a/app/Sources/Splash/Composer.swift
++++ b/app/Sources/Splash/Composer.swift
+@@ -164,7 +164,7 @@ final class Draft {
+     }
+ 
+     private static func unattached(_ failed: Int) -> String {
+-        failed == 1 ? "An image couldn’t be attached" : "\(failed) images couldn’t be attached"
++        failed == 1 ? "有一张图片无法添加" : "有 \(failed) 张图片无法添加"
+     }
+ 
+     /// Attaches the PDFs at `urls` as they are, with their names and pages, read and kept away from
+@@ -184,7 +184,7 @@ final class Draft {
+                 draft.attaching -= urls.count
+                 let failed = read.filter { $0.1 == nil }.map { $0.0.lastPathComponent }
+                 if let first = failed.first {
+-                    draft.notice = failed.count == 1 ? "“\(first)” couldn’t be read" : "\(failed.count) PDFs couldn’t be read"
++                    draft.notice = failed.count == 1 ? "无法读取“\(first)”" : "有 \(failed.count) 份 PDF 无法读取"
+                 }
+             }
+         }
+@@ -328,7 +328,7 @@ struct Composer: View {
+             }
+             ComposerField(text: $draft.text, chat: state.chats.selection, focusRequests: draft.focusRequests,
+                           yields: state.terminalShows, held: held,
+-                          placeholder: "Message Splash", submit: state.sendDraft, cancel: stop, acceptsImages: images && !held,
++                          placeholder: "给 Splash 发消息", submit: state.sendDraft, cancel: stop, acceptsImages: images && !held,
+                           attach: { draft.attach($0, unreadable: $1) }, attachPDFs: { draft.attach(pdfs: $0) })
+                 .alignmentGuide(.composerPlain) { $0[.top] - Self.inset }
+             // As the server's stage changes them (`MainView`), a control that goes goes at once, and
+@@ -339,8 +339,8 @@ struct Composer: View {
+                 if images {
+                     Button { if !held { picking = true } } label: { Image(systemName: "plus") }
+                         .foregroundStyle(.secondary)
+-                        .help("Attach Images or PDFs")
+-                        .accessibilityLabel("Attach Images or PDFs")
++                        .help("添加图片或 PDF")
++                        .accessibilityLabel("添加图片或 PDF")
+                         .transition(Motion.comingAndGoing)
+                 }
+                 EngineSlot()
+@@ -361,8 +361,8 @@ struct Composer: View {
+                 .buttonStyle(InkCircle())
+                 .disabled(!streaming && !state.canSendDraft)
+                 .keyboardShortcut(streaming ? KeyboardShortcut(".", modifiers: .command) : nil)
+-                .help(streaming ? "Stop" : help)
+-                .accessibilityLabel(streaming ? "Stop" : "Send")
++                .help(streaming ? "停止" : help)
++                .accessibilityLabel(streaming ? "停止" : "发送")
+             }
+             .buttonStyle(.hover)
+             // The first control's glyph on the text's edge.
+@@ -413,15 +413,15 @@ struct Composer: View {
+     private var streaming: Bool { state.chats.answering }
+ 
+     private var help: String {
+-        if !state.server.answers { return "Available once a model is running" }
+-        if draft.attaching > 0 { return "Reading the attachments…" }
++        if !state.server.answers { return "启动模型后可用" }
++        if draft.attaching > 0 { return "正在读取附件…" }
+         if let streaming = state.chats.streaming, streaming != state.chats.selection {
+             let title = state.chats.conversations.first { $0.id == streaming }?.title ?? ""
+-            return title.isEmpty ? "Wait for the reply in another chat" : "Wait for the reply in “\(title)”"
++            return title.isEmpty ? "请等待其他对话中的回复完成" : "请等待“\(title)”中的回复完成"
+         }
+         if let problem = state.attachmentProblem { return problem }
+         if let note = state.overflow?.note { return note }
+-        return "Send"
++        return "发送"
+     }
+ 
+     /// Stops the open chat's request, the way Escape cancels; false when none is under way.
+@@ -447,7 +447,7 @@ private struct ContextRing: View {
+             .animation(Motion.settle, value: usage)
+             .help(usage?.explanation ?? "")
+             .accessibilityElement()
+-            .accessibilityLabel("Context")
++            .accessibilityLabel("上下文")
+             .accessibilityValue(usage?.explanation ?? "")
+     }
+ 
+@@ -508,7 +508,7 @@ private struct EngineSlot: View {
+         let name = server.model.map(state.displayName(of:)) ?? ""
+         let words = switch server.phase {
+         case .ready where !server.recovering: name
+-        case .stopped: state.installed.isEmpty ? "No model on this Mac" : "No model running"
++        case .stopped: state.installed.isEmpty ? "本机暂无模型" : "当前没有运行中的模型"
+         default: state.status
+         }
+         let mark = StatusMark(look: state.serverStatus.look, since: server.since, size: 12)
+@@ -517,18 +517,18 @@ private struct EngineSlot: View {
+                 HStack(spacing: 6) {
+                     mark
+                     Text(words).foregroundStyle(.secondary).contentTransition(.identity)
+-                    Text("Open Server").foregroundStyle(.tint)
++                    Text("打开服务面板").foregroundStyle(.tint)
+                 }
+                 .font(.callout)
+                 .lineLimit(1)
+             }
+-            .help("Open Server (⌘1)")
++            .help("打开服务面板 (⌘1)")
+         } else {
+             // The models by their ids, and Manage Models… by an empty one, which no model has.
+             let models = state.installed.map { model in
+                 PopupItem(id: model.id, title: state.displayName(of: model.id), disabled: !state.canStart(model.id))
+             }
+-            PopupMenu(header: "Model", items: models + [PopupItem(id: "", title: "Manage Models…", separated: true)],
++            PopupMenu(header: "模型", items: models + [PopupItem(id: "", title: "管理模型…", separated: true)],
+                       chosen: state.checkedModel, above: true) { choice in
+                 if choice.isEmpty { state.section = .server } else { state.choose(choice) }
+             } label: {
+@@ -554,8 +554,8 @@ private struct EngineSlot: View {
+                 .transaction(value: words) { $0.animation = nil }
+                 .geometryGroup()
+             }
+-            .help("Start or Switch Models")
+-            .accessibilityLabel("Model")
++            .help("启动或切换模型")
++            .accessibilityLabel("模型")
+             .accessibilityValue(words)
+         }
+     }
+@@ -574,9 +574,9 @@ private struct EffortMenu: View {
+             let choices = (levels ? reasoning.efforts.reversed() : ["on"])
+                 + (levels && reasoning.default == nil && thinks ? [""] : []) + ["none"]
+             let chosen = state.effort.isEmpty ? initial : !levels && state.effort != "none" ? "on" : state.effort
+-            PopupMenu(header: "Thinking", items: choices.map { choice in
++            PopupMenu(header: "思考", items: choices.map { choice in
+                 // The default's own item is named Default already.
+-                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? "Default" : nil)
++                PopupItem(id: choice, title: Self.title(choice), badge: choice == initial && !choice.isEmpty ? "默认" : nil)
+             }, chosen: chosen, above: true) { choice in
+                 // On, for a model whose thinking is only on or off, is any effort but none.
+                 state.effort = choice == initial ? "" : choice == "on" ? "medium" : choice
+@@ -593,8 +593,8 @@ private struct EffortMenu: View {
+             }
+             .fixedSize()
+             .transition(Motion.comingAndGoing)
+-            .help("How much the model thinks before it answers")
+-            .accessibilityLabel("Thinking")
++            .help("设置模型回答前的思考深度")
++            .accessibilityLabel("思考")
+             .accessibilityValue(Self.title(chosen))
+         }
+     }
+@@ -602,11 +602,11 @@ private struct EffortMenu: View {
+     /// An effort's name.
+     private static func title(_ effort: String) -> String {
+         switch effort {
+-        case "": "Default"
+-        case "on": "Thinking"
+-        case "none": "No Thinking"
+-        case "xhigh": "Extra High"
+-        default: effort.capitalized
++        case "": "默认"
++        case "on": "思考"
++        case "none": "不思考"
++        case "xhigh": "极高"
++        default: ["minimal":"最低", "low":"低", "medium":"中", "high":"高", "max":"最高"][effort] ?? effort.capitalized
+         }
+     }
+ }
+@@ -644,7 +644,7 @@ private struct Attachments: View {
+                         }
+                         .buttonStyle(.borderless)
+                         .offset(x: 6, y: -6)
+-                        .accessibilityLabel(attachment.kind == .pdf ? "Remove PDF" : "Remove Image")
++                        .accessibilityLabel(attachment.kind == .pdf ? "移除 PDF" : "移除图片")
+                     }
+                 }
+             }
+diff --git a/app/Sources/Splash/Drawer.swift b/app/Sources/Splash/Drawer.swift
+index 3987545..f7e7213 100644
+--- a/app/Sources/Splash/Drawer.swift
++++ b/app/Sources/Splash/Drawer.swift
+@@ -244,7 +244,7 @@ final class TypingTerminalView: LocalProcessTerminalView {
+ 
+ /// A log the drawer shows: the server's and the downloads', which each download begins again.
+ enum LogSource: String, CaseIterable {
+-    case server = "Server", downloads = "Downloads"
++    case server = "服务", downloads = "下载"
+ 
+     @MainActor func url(in state: AppState) -> URL { self == .server ? state.server.log : state.installer.log }
+ }
+@@ -360,8 +360,8 @@ private struct DrawerView: View {
+                 }
+             HStack(spacing: 10) {
+                 Segments(selected: drawer.part, pick: { state.showDrawer($0) }, segments: [
+-                    .init(title: "Terminal", value: .terminal),
+-                    .init(title: "Logs", value: .logs),
++                    .init(title: "终端", value: .terminal),
++                    .init(title: "日志", value: .logs),
+                 ])
+                 switch drawer.part {
+                 case .terminal: TerminalTabs()
+@@ -375,8 +375,8 @@ private struct DrawerView: View {
+                         Image(systemName: "folder")
+                     }
+                     .buttonStyle(.hover)
+-                    .help("Show in Finder")
+-                    .accessibilityLabel("Show in Finder")
++                    .help("在访达中显示")
++                    .accessibilityLabel("在访达中显示")
+                 }
+                 Button {
+                     state.toggleDrawer()
+@@ -384,8 +384,8 @@ private struct DrawerView: View {
+                     Image(systemName: "chevron.down")
+                 }
+                 .buttonStyle(.hover)
+-                .help("Hide (⌘J)")
+-                .accessibilityLabel("Hide Terminal and Logs")
++                .help("隐藏 (⌘J)")
++                .accessibilityLabel("隐藏终端和日志")
+             }
+             .padding(.horizontal, 12)
+             .frame(height: 36)
+@@ -419,7 +419,7 @@ private struct TerminalTabs: View {
+     @Environment(AppState.self) private var state
+ 
+     /// The New Terminal button's place in the strip.
+-    private static let end = "New Terminal"
++    private static let end = "新建终端"
+ 
+     var body: some View {
+         let drawer = state.drawer
+@@ -442,8 +442,8 @@ private struct TerminalTabs: View {
+                             }
+                             .buttonStyle(.plain)
+                             .foregroundStyle(.secondary)
+-                            .help("Close Terminal")
+-                            .accessibilityLabel("Close Terminal")
++                            .help("关闭终端")
++                            .accessibilityLabel("关闭终端")
+                         }
+                         .font(.callout)
+                         .padding(.horizontal, 10)
+@@ -455,8 +455,8 @@ private struct TerminalTabs: View {
+                         Image(systemName: "plus")
+                     }
+                     .buttonStyle(.hover)
+-                    .help("New Terminal")
+-                    .accessibilityLabel("New Terminal")
++                    .help("新建终端")
++                    .accessibilityLabel("新建终端")
+                     .id(Self.end)
+                 }
+             }
+@@ -467,13 +467,13 @@ private struct TerminalTabs: View {
+                 proxy.scrollTo(id == drawer.terminals.last?.id ? AnyHashable(Self.end) : AnyHashable(id))
+             }
+         }
+-        .confirmationDialog("Close this terminal?", isPresented: Binding(
++        .confirmationDialog("要关闭此终端吗？", isPresented: Binding(
+             get: { drawer.closing != nil }, set: { if !$0 { drawer.closing = nil } })) {
+-            Button("Close", role: .destructive) {
++            Button("关闭", role: .destructive) {
+                 if let id = drawer.closing { drawer.close(id) }
+             }
+         } message: {
+-            Text("A program is running in it. Closing the terminal ends the program.")
++            Text("终端内有程序正在运行，关闭终端将结束该程序。")
+         }
+         Spacer(minLength: 0)
+     }
+diff --git a/app/Sources/Splash/HoverStyle.swift b/app/Sources/Splash/HoverStyle.swift
+index 6a421c7..10996b4 100644
+--- a/app/Sources/Splash/HoverStyle.swift
++++ b/app/Sources/Splash/HoverStyle.swift
+@@ -70,8 +70,8 @@ struct RowMenuButton<Actions: View>: View {
+         .menuIndicator(.hidden)
+         .fixedSize()
+         .padding(.trailing, trailing)
+-        .help("More")
+-        .accessibilityLabel("More")
++        .help("更多")
++        .accessibilityLabel("更多")
+     }
+ }
+ 
+@@ -152,7 +152,7 @@ struct DisclosureRow: View {
+                 }
+                 Spacer()
+                 if count > 0 {
+-                    Text("\(count) modified")
++                    Text("已修改 \(count) 项")
+                         .font(.callout).monospacedDigit()
+                         .foregroundStyle(.tint)
+                         .contentTransition(.identity)
+@@ -165,6 +165,6 @@ struct DisclosureRow: View {
+         }
+         .buttonStyle(.hoverRow)
+         .hoverRowAligned()
+-        .accessibilityValue(open ? "Expanded" : "Collapsed")
++        .accessibilityValue(open ? "已展开" : "已折叠")
+     }
+ }
+diff --git a/app/Sources/Splash/Installer.swift b/app/Sources/Splash/Installer.swift
+index ade0adc..a784e2b 100644
+--- a/app/Sources/Splash/Installer.swift
++++ b/app/Sources/Splash/Installer.swift
+@@ -8,8 +8,8 @@ enum ModelComponent: String, Codable, Sendable {
+ 
+     var title: String {
+         switch self {
+-        case .draft: "Draft Model"
+-        case .lora: "LoRA Adapter"
++        case .draft: "草稿模型"
++        case .lora: "LoRA 适配器"
+         }
+     }
+ }
+@@ -113,12 +113,12 @@ final class Installer {
+     /// whether it did what was asked.
+     nonisolated static func words(_ result: Result, name: String) -> (title: String, detail: String, done: Bool) {
+         switch result {
+-        case .checked(.updated): ("\(name) is updated", "Its next start uses the new files.", true)
+-        case .checked(.upToDate): ("\(name) is up to date", "Hugging Face has nothing newer.", true)
+-        case .checked(.unreachable): ("Splash couldn’t check \(name) for updates", "Hugging Face was not reachable.", false)
+-        case .checked(.kept): ("Splash couldn’t update \(name)", "It kept the installed version.", false)
+-        case .deleted(let freed) where freed > 0: ("Deleted \(name)", "Freed \(Format.size(freed)).", true)
+-        case .deleted: ("Deleted \(name)", "Its files stayed: other models or tools use them.", true)
++        case .checked(.updated): ("\(name) 已更新", "下次启动时将使用新文件。", true)
++        case .checked(.upToDate): ("\(name) 已是最新版本", "Hugging Face 上暂无更新。", true)
++        case .checked(.unreachable): ("无法检查 \(name) 的更新", "无法连接 Hugging Face。", false)
++        case .checked(.kept): ("无法更新 \(name)", "已保留当前版本。", false)
++        case .deleted(let freed) where freed > 0: ("已删除 \(name)", "已释放 \(Format.size(freed))。", true)
++        case .deleted: ("已删除 \(name)", "其他模型或工具仍在使用这些文件，已保留文件。", true)
+         }
+     }
+ 
+@@ -132,19 +132,19 @@ final class Installer {
+         switch failure.kind {
+         case "disk":
+             if let needed = failure.needed, let available = failure.available {
+-                return "It needs \(Format.size(needed)) of disk space, \(Format.size(needed - available)) more than is free. "
+-                    + "Free some space, then try again."
++                return "需要 \(Format.size(needed)) 磁盘空间，还差 \(Format.size(needed - available))。"
++                    + "请释放空间后重试。"
+             }
+-            return "The disk is full. Free some space, then try again."
++            return "磁盘已满，请释放空间后重试。"
+         case "not_found":
+-            return "Hugging Face has no public model named \(name). Check the name, then try again."
++            return "Hugging Face 上没有名为 \(name) 的公开模型。请检查名称后重试。"
+         case "offline":
+-            return "Splash couldn’t reach Hugging Face. Check the internet connection, then try again."
++            return "无法连接 Hugging Face，请检查网络后重试。"
+         case "interrupted":
+-            return "The connection to Hugging Face dropped during the download. Check the internet connection, then try again."
++            return "下载时与 Hugging Face 的连接中断，请检查网络后重试。"
+         case "auth":
+-            return "Hugging Face refused access to \(name). Sign in with an account that can read it (hf auth login) and, "
+-                + "if the model asks, accept its terms at huggingface.co/\(name), then try again."
++            return "Hugging Face 拒绝访问 \(name)。请使用有权限的账号登录（hf auth login），"
++                + "如模型有要求，请先在 huggingface.co/\(name) 接受使用条款再重试。"
+         default:
+             return failure.message
+         }
+@@ -177,10 +177,10 @@ final class Installer {
+         /// downloads it.
+         func phrase(_ name: String, downloading: Bool) -> String {
+             switch self {
+-            case .download: "Downloading \(name)"
+-            case .component(let kind, _): "Downloading \(name) (\(kind.title))"
+-            case .check: downloading ? "Downloading \(name)" : "Checking \(name) for updates"
+-            case .removal: "Deleting \(name)"
++            case .download: "正在下载 \(name)"
++            case .component(let kind, _): "正在下载 \(name)（\(kind.title)）"
++            case .check: downloading ? "正在下载 \(name)" : "正在检查 \(name) 的更新"
++            case .removal: "正在删除 \(name)"
+             }
+         }
+     }
+@@ -271,14 +271,14 @@ final class Installer {
+                 exited: { [weak self] in self?.exited($0, unlinked: removed) }
+             )
+         } catch {
+-            failure = (model, "Splash couldn’t start: \(error.localizedDescription)")
++            failure = (model, "Splash 无法启动：\(error.localizedDescription)")
+             self.model = nil
+             return
+         }
+         guard work != .removal else { return }
+         // A download takes long; the Mac must not sleep through it.
+         activity = ProcessInfo.processInfo.beginActivity(
+-            options: [.userInitiated, .idleSystemSleepDisabled], reason: "Downloading \(model)")
++            options: [.userInitiated, .idleSystemSleepDisabled], reason: "正在下载 \(model)")
+     }
+ 
+     /// Stops the download: SIGINT, as Ctrl+C sends, then SIGKILL if it is still running 5 s later.
+@@ -354,7 +354,7 @@ final class Installer {
+             case .component(let kind, let target):
+                 guard !cancelled else { return }
+                 guard let component, component.kind == kind, component.repo == model, component.path.hasPrefix("/") else {
+-                    failure = (model, "The download did not return a folder for this selection.")
++                    failure = (model, "下载后未找到所选模型的文件夹。")
+                     return
+                 }
+                 componentInstalled(target, component)
+@@ -365,7 +365,7 @@ final class Installer {
+             }
+         } else if !cancelled {
+             failure = (model, reported.map { Self.problem($0, model: model) }
+-                ?? "It stopped unexpectedly. The log has the details.")
++                ?? "程序意外停止，详情请查看日志。")
+         }
+     }
+ }
+diff --git a/app/Sources/Splash/LaunchOptions.swift b/app/Sources/Splash/LaunchOptions.swift
+index ec3ef63..300bc46 100644
+--- a/app/Sources/Splash/LaunchOptions.swift
++++ b/app/Sources/Splash/LaunchOptions.swift
+@@ -19,7 +19,7 @@ struct LaunchOptions: View {
+             if state.server.phase == .ready, let cost = state.server.lanesCost {
+                 LanesCostNote(cost: cost)
+             }
+-            DisclosureRow(title: "Advanced", open: row.disclosure($advanced) { row.view },
++            DisclosureRow(title: "高级", open: row.disclosure($advanced) { row.view },
+                           count: groups.reduce(0) { $0 + $1.count })
+                 .background(ViewAnchor { row.view = $0 })
+             if advanced {
+@@ -54,7 +54,7 @@ struct LaunchOptions: View {
+                 // under it moved. It shows within `settle` and goes at once.
+                 let defaults = state.options.defaults(for: family)
+                 let changed = state.options != defaults
+-                Button("Restore Defaults") { state.options = defaults }
++                Button("恢复默认设置") { state.options = defaults }
+                     .buttonStyle(.hover)
+                     .foregroundStyle(.tint)
+                     .font(.callout)
+@@ -87,12 +87,12 @@ struct LaunchOptions: View {
+         var preview: String? {
+             switch id {
+             case .main: nil
+-            case .memory: options.contains { $0.flag == "--expert-memory" } ? "KV cache · Experts" : "KV cache"
+-            case .cache: "Size · Checkpoints"
+-            case .inference: options.contains { $0.flag == "--loop-adapter" } ? "Loop · Precision" : "Precision · Repeatability"
+-            case .network: "Port · API key"
+-            case .api: options.contains { $0.flag == "--default-reasoning-effort" } ? "Thinking · Sampling" : "Aliases · Sampling"
+-            case .requests: "Queue · Timeouts"
++            case .memory: options.contains { $0.flag == "--expert-memory" } ? "KV 缓存 · 专家" : "KV 缓存"
++            case .cache: "容量 · 检查点"
++            case .inference: options.contains { $0.flag == "--loop-adapter" } ? "循环 · 精度" : "精度 · 可重复性"
++            case .network: "端口 · API 密钥"
++            case .api: options.contains { $0.flag == "--default-reasoning-effort" } ? "思考 · 采样" : "别名 · 采样"
++            case .requests: "队列 · 超时"
+             }
+         }
+     }
+@@ -146,7 +146,7 @@ private struct LanesCostNote: View {
+     let cost: Server.LanesCost
+ 
+     var body: some View {
+-        Label("The model running answers \(cost.lanes) requests at once, which leaves \(ContextLength.title(cost.context)) of context; 4 would leave \(ContextLength.title(cost.defaultContext)).",
++        Label("当前模型可并发处理 \(cost.lanes) 个请求，可用上下文为 \(ContextLength.title(cost.context))。并发数设为 4 时，可用上下文为 \(ContextLength.title(cost.defaultContext))。",
+               systemImage: "info.circle")
+             .font(.callout)
+             .foregroundStyle(.secondary)
+@@ -161,7 +161,7 @@ private struct CacheOffNote: View {
+     let reason: String
+ 
+     var body: some View {
+-        Label("The model running has the SSD cache off: \(reason).", systemImage: "exclamationmark.triangle.fill")
++        Label("当前模型已关闭 SSD 缓存，原因是 \(reason)。", systemImage: "exclamationmark.triangle.fill")
+             .font(.callout)
+             .foregroundStyle(.secondary)
+             .symbolRenderingMode(.multicolor)
+@@ -187,12 +187,12 @@ private struct OptionLabel: View {
+         let visible = hovered || shown || focused
+         HStack(spacing: 4) {
+             Text(title)
+-                .accessibilityLabel(modified ? "\(title), modified" : title)
++                .accessibilityLabel(modified ? "\(title)，已修改" : title)
+             if modified {
+                 Circle()
+                     .fill(.tint)
+                     .frame(width: 6, height: 6)
+-                    .help("Restore Defaults clears this saved setting.")
++                    .help("恢复默认设置将清除此项已保存的配置。")
+                     .accessibilityHidden(true)
+             }
+             Button { shown.toggle() } label: {
+@@ -204,7 +204,7 @@ private struct OptionLabel: View {
+             .animation(Motion.quick, value: visible)
+             // A dimmed option still says what it does, and what it needs to apply.
+             .environment(\.isEnabled, true)
+-            .accessibilityLabel("About \(title)")
++            .accessibilityLabel("关于\(title)")
+             .popover(isPresented: $shown, arrowEdge: .bottom) {
+                 VStack(alignment: .leading, spacing: 6) {
+                     Text(help)
+@@ -244,7 +244,7 @@ private struct SamplingRows: View {
+     var body: some View {
+         let values = Sampling.values(state.options["--sampling-default"])
+         ForEach(Sampling.main) { row($0).padding(.leading, 42) }
+-        OptionDisclosure(title: "More sampling options", open: $more,
++        OptionDisclosure(title: "更多采样选项", open: $more,
+                          count: Sampling.more.count { values[$0.name] != nil }, scroll: scroll)
+             .padding(.leading, 42)
+         if more {
+@@ -307,7 +307,7 @@ private struct OptionRow: View {
+                 case .folder:
+                     FolderRow(title: option.title, help: option.help, value: value)
+                 case .secret:
+-                    TextRow(title: option.title, help: option.help, custom: LaunchOption.Value(prompt: "None", message: "", parse: { $0.isEmpty ? nil : $0 }),
++                    TextRow(title: option.title, help: option.help, custom: LaunchOption.Value(prompt: "无", message: "", parse: { $0.isEmpty ? nil : $0 }),
+                             takes: takes, secure: true, value: $state.options.apiKey, left: state.keepKey)
+                         .disabled(state.keyProblem != nil)
+                 }
+@@ -366,9 +366,9 @@ private struct ChoicePicker: View {
+         }
+         let offered = choices.map { PopupItem(id: $0.value, title: $0.title) }
+         let at = min(standardAt, offered.count)
+-        let items = Array(offered[..<at]) + [PopupItem(id: Self.none, title: standard, badge: "Default")] + Array(offered[at...])
++        let items = Array(offered[..<at]) + [PopupItem(id: Self.none, title: standard, badge: "默认")] + Array(offered[at...])
+             + [typed].compactMap { $0 }
+-            + (custom == nil ? [] : [PopupItem(id: Self.other, title: "Custom…", separated: true)])
++            + (custom == nil ? [] : [PopupItem(id: Self.other, title: "自定义…", separated: true)])
+         OptionLabeled(title: title, help: help) {
+             // Its row names it.
+             PopupMenu(items: items, chosen: value ?? Self.none) { choice in
+@@ -463,13 +463,13 @@ private struct FolderRow: View {
+         OptionLabeled(title: title, help: help) {
+             HStack {
+                 Spacer(minLength: 0)
+-                Text(value.map { URL(filePath: $0).lastPathComponent } ?? "Default")
++                Text(value.map { URL(filePath: $0).lastPathComponent } ?? "默认")
+                     .foregroundStyle(.secondary)
+                     .truncationMode(.middle)
+                     .layoutPriority(1)
+                     .help(value ?? "")
+                 if value != nil {
+-                    Button { value = nil } label: { Text("Use Default").optionField() }.buttonStyle(.hoverFlush)
++                    Button { value = nil } label: { Text("使用默认值").optionField() }.buttonStyle(.hoverFlush)
+                 }
+                 Button {
+                     let panel = NSOpenPanel()
+@@ -478,7 +478,7 @@ private struct FolderRow: View {
+                     panel.canCreateDirectories = true
+                     if panel.runModal() == .OK, let url = panel.url { value = url.path }
+                 } label: {
+-                    Text("Choose…").optionField()
++                    Text("选择…").optionField()
+                 }
+                 .buttonStyle(.hoverFlush)
+             }
+@@ -518,9 +518,9 @@ private struct CustomValueSheet: View {
+             focused = true
+         }
+         .toolbar {
+-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
++            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+             ToolbarItem(placement: .confirmationAction) {
+-                Button("Set", action: done).disabled(value == nil)
++                Button("设置", action: done).disabled(value == nil)
+             }
+         }
+     }
+diff --git a/app/Sources/Splash/MainView.swift b/app/Sources/Splash/MainView.swift
+index c90c0a8..880ebec 100644
+--- a/app/Sources/Splash/MainView.swift
++++ b/app/Sources/Splash/MainView.swift
+@@ -37,9 +37,9 @@ struct MainView: View {
+                 if state.available {
+                     ToolbarItem {
+                         Button { state.toggleDrawer() } label: {
+-                            Label("Terminal and Logs", systemImage: "terminal")
++                            Label("终端和日志", systemImage: "terminal")
+                         }
+-                        .help(state.showsDrawer ? "Hide Terminal and Logs (⌘J)" : "Show Terminal and Logs (⌘J)")
++                        .help(state.showsDrawer ? "隐藏终端和日志 (⌘J)" : "显示终端和日志 (⌘J)")
+                     }
+                     ToolbarItem { ServerButton() }
+                         .sharedBackgroundVisibility(.hidden)
+@@ -121,7 +121,7 @@ struct SectionSwitch: View {
+ 
+     var body: some View {
+         Segments(selected: state.section, height: 28, pick: { state.section = $0 }, segments: [
+-            .init(title: "Chat", value: .chat, help: "Chat with the model that runs (⌘2)"),
++            .init(title: "对话", value: .chat, help: "与当前模型对话 (⌘2)"),
+         ])
+     }
+ }
+@@ -268,8 +268,8 @@ struct SidebarButton: View {
+                 .contentShape(.circle)
+         }
+         .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.circle)))
+-        .accessibilityLabel(state.showsSidebar ? "Hide Sidebar" : "Show Sidebar")
+-        .help(state.showsSidebar ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)")
++        .accessibilityLabel(state.showsSidebar ? "隐藏侧边栏" : "显示侧边栏")
++        .help(state.showsSidebar ? "隐藏侧边栏 (⌘B)" : "显示侧边栏 (⌘B)")
+         .disabled(state.section == .server)
+     }
+ }
+@@ -286,15 +286,15 @@ extension AppState {
+     var serverTitle: String {
+         if installer.running {
+             return switch installer.work {
+-            case .removal: "Deleting…"
+-            case .check where installer.progress == nil: "Checking…"
+-            default: "Downloading…"
++            case .removal: "正在删除…"
++            case .check where installer.progress == nil: "正在检查…"
++            default: "正在下载…"
+             }
+         }
+-        guard let name = server.model.map(catalog.name(of:)) else { return "Server" }
++        guard let name = server.model.map(catalog.name(of:)) else { return "服务" }
+         switch server.phase {
+         case .starting, .ready, .stopping: return name
+-        case .stopped, .failed: return "Server"
++        case .stopped, .failed: return "服务"
+         }
+     }
+ }
+@@ -333,7 +333,7 @@ struct ServerButton: View {
+         .buttonStyle(HoverStyle(padding: EdgeInsets(), shape: AnyShape(.capsule)))
+         .animation(Motion.settle, value: selected)
+         .help("\(state.downloadStatus ?? state.status) (⌘1)")
+-        .accessibilityLabel("Server")
++        .accessibilityLabel("服务")
+         .accessibilityValue(state.downloadStatus ?? state.status)
+         .accessibilityAddTraits(selected ? .isSelected : [])
+     }
+diff --git a/app/Sources/Splash/Menus.swift b/app/Sources/Splash/Menus.swift
+index d082fc8..216f981 100644
+--- a/app/Sources/Splash/Menus.swift
++++ b/app/Sources/Splash/Menus.swift
+@@ -20,7 +20,7 @@ struct MenuBarPanel: View {
+                 StatusMark(look: state.serverStatus.look, since: server.since)
+                 VStack(alignment: .leading, spacing: 1) {
+                     // At its end, as the Server button cuts the model's name.
+-                    Text(model.map(state.displayName(of:)) ?? "No model running")
++                    Text(model.map(state.displayName(of:)) ?? "当前没有运行中的模型")
+                         .font(.headline)
+                         .truncationMode(.tail)
+                     if model != nil { Text(state.serverStatus.phrase).font(.callout).foregroundStyle(.secondary) }
+@@ -41,15 +41,15 @@ struct MenuBarPanel: View {
+                 Text(download).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 6)
+             }
+             Divider().padding(.horizontal, 8).padding(.vertical, 4)
+-            PanelRow(title: "Open Server") { show(.server) }
+-            PanelRow(title: "Open Chat") { show(.chat) }
++            PanelRow(title: "打开服务面板") { show(.server) }
++            PanelRow(title: "打开对话") { show(.chat) }
+             Divider().padding(.horizontal, 8).padding(.vertical, 4)
+             if !state.installed.isEmpty {
+                 // Its rows, as Coding Agents' do, come and go at once, as a menu's items do: the
+                 // panel's window takes its new height at once. Faded and slid in, they drew over
+                 // the rows moving past them, a check under a chevron, the panel's content laid out
+                 // off its window's middle until the animation ended.
+-                PanelRow(title: "Model", open: models) { models.toggle() }
++                PanelRow(title: "模型", open: models) { models.toggle() }
+                 if models {
+                     let checked = state.checkedModel
+                     // As high as the rows up to some ten of them, then scrolling, so that a long
+@@ -71,11 +71,11 @@ struct MenuBarPanel: View {
+                 }
+             }
+             if let stop = state.stopItem {
+-                PanelRow(title: "Stop \(state.displayName(of: stop.model))") { state.stop() }
++                PanelRow(title: "停止 \(state.displayName(of: stop.model))") { state.stop() }
+                     .disabled(!stop.enabled)
+             }
+             if server.phase == .ready {
+-                PanelRow(title: "Coding Agents", open: agents) { agents.toggle() }
++                PanelRow(title: "编程助手", open: agents) { agents.toggle() }
+                 if agents {
+                     // In the window's drawer, which comes forward; a folder is asked for first.
+                     ForEach(Agent.allCases) { agent in
+@@ -84,17 +84,17 @@ struct MenuBarPanel: View {
+                             state.open(agent)
+                         }
+                     }
+-                    PanelRow(title: "Choose Folder…", shortcut: state.agentFolder?.lastPathComponent, indent: true) {
++                    PanelRow(title: "选择文件夹…", shortcut: state.agentFolder?.lastPathComponent, indent: true) {
+                         state.chooseAgentFolder()
+                     }
+-                    CopyButton(copy: state.copyAPIAddress) { PanelLabel(title: "Copy API Address", indent: true, check: $0) }
++                    CopyButton(copy: state.copyAPIAddress) { PanelLabel(title: "复制 API 地址", indent: true, check: $0) }
+                         .buttonStyle(.hoverFlush)
+                 }
+             }
+             if server.running || !state.installed.isEmpty {
+                 Divider().padding(.horizontal, 8).padding(.vertical, 4)
+             }
+-            PanelRow(title: "Quit Splash", shortcut: "⌘Q") { NSApp.terminate(nil) }
++            PanelRow(title: "退出 Splash", shortcut: "⌘Q") { NSApp.terminate(nil) }
+         }
+         .padding(6)
+         .frame(width: 300)
+@@ -108,14 +108,14 @@ struct MenuBarPanel: View {
+         let memory = activity.memory.map { Format.parts(Format.memory($0)) }
+         return VStack(spacing: 10) {
+             HStack(spacing: 0) {
+-                Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "Answering", compact: true)
+-                Figure(value: activity.served.formatted(), caption: "Requests", compact: true)
+-                Figure(value: memory?.0, unit: memory?.1, caption: "Memory", compact: true)
++                Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "正在回答", compact: true)
++                Figure(value: activity.served.formatted(), caption: "请求", compact: true)
++                Figure(value: memory?.0, unit: memory?.1, caption: "内存", compact: true)
+             }
+             HStack(spacing: 0) {
+-                Figure(value: Format.count(activity.generated), caption: "Generated", compact: true)
+-                Figure(value: Format.count(activity.read), caption: "Prompt read", compact: true)
+-                Figure(value: Format.count(activity.cached), caption: "From cache", compact: true)
++                Figure(value: Format.count(activity.generated), caption: "已生成", compact: true)
++                Figure(value: Format.count(activity.read), caption: "已读取提示词", compact: true)
++                Figure(value: Format.count(activity.cached), caption: "来自缓存", compact: true)
+             }
+         }
+         .padding(.horizontal, 10)
+@@ -145,7 +145,7 @@ private struct PanelRow: View {
+             PanelLabel(title: title, shortcut: shortcut, open: open, indent: indent, check: check)
+         }
+         .buttonStyle(.hoverFlush)
+-        .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
++        .accessibilityValue(open.map { $0 ? "已展开" : "已折叠" } ?? "")
+         .accessibilityAddTraits(check ? .isSelected : [])
+     }
+ }
+diff --git a/app/Sources/Splash/Preferences.swift b/app/Sources/Splash/Preferences.swift
+index 2c2b8a5..36d39e9 100644
+--- a/app/Sources/Splash/Preferences.swift
++++ b/app/Sources/Splash/Preferences.swift
+@@ -198,8 +198,8 @@ struct ServeSettings: Equatable {
+ /// start fetches before the server starts offline (`Server`).
+ struct LaunchOption: Identifiable, Sendable {
+     enum Section: String, CaseIterable {
+-        case main = "Launch Options", memory = "Memory", cache = "SSD Cache"
+-        case inference = "Inference", network = "Network and Access", api = "API Settings", requests = "Request Handling"
++        case main = "启动选项", memory = "内存", cache = "SSD 缓存"
++        case inference = "推理", network = "网络与访问", api = "API 设置", requests = "请求处理"
+     }
+ 
+     enum Kind {
+@@ -296,7 +296,7 @@ struct LaunchOption: Identifiable, Sendable {
+         guard case .choice(_, let choices, _) = kind else { return [] }
+         // Thinking for a model whose efforts all render alike: its one other state.
+         if flag == ModelFamily.effort, family.efforts() == [ModelFamily.thinkingOn], family.reasoning?.efforts.isEmpty == true {
+-            return [(ModelFamily.thinkingOn, "Thinking")]
++            return [(ModelFamily.thinkingOn, "思考")]
+         }
+         // Thinking's efforts in the model's order.
+         if flag == ModelFamily.effort, let efforts = family.efforts() {
+@@ -311,7 +311,7 @@ struct LaunchOption: Identifiable, Sendable {
+         guard case .choice(let standard, let choices, _) = kind else { return "" }
+         // Thinking for a model that thinks unasked and whose efforts all render alike.
+         if flag == ModelFamily.effort, let reasoning = family.reasoning, reasoning.efforts.isEmpty, reasoning.thinks != false {
+-            return "Thinking"
++            return "思考"
+         }
+         return choices.first { $0.value == family.standard(flag) }?.title ?? standard
+     }
+@@ -448,10 +448,10 @@ struct ModelFamily: Decodable, Equatable, Sendable {
+     func refusal(_ flag: String, _ value: String) -> String? {
+         if flag == "--kv-format" {
+             guard !(kvFormats ?? ["int8", "bf16"]).contains(value) else { return nil }
+-            return "The model picked was not trained with this KV cache; it starts on 8-bit."
++            return "此模型未使用这种 KV 缓存格式训练，将以 8 位启动。"
+         }
+         guard flag == "--max-context", let tokens = Int(value), let most = maxContextTokens, tokens > most else { return nil }
+-        return "The model picked serves at most \(ContextLength.title(most)); it starts on Auto."
++        return "所选模型最多支持 \(ContextLength.title(most))，将自动设置上下文长度。"
+     }
+ 
+     /// What to beware of with `value` for the option `flag`, which its models take: a context
+@@ -468,42 +468,42 @@ extension LaunchOption {
+ 
+     private static let main: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--max-context", title: "Context length",
+-            help: "How much of a conversation the model keeps in mind. Auto fits it to this Mac’s memory.",
++            flag: "--max-context", title: "上下文长度",
++            help: "模型能记住的对话长度。选择“自动”会根据本机内存调整。",
+             section: .main,
+-            kind: .choice(standard: "Auto", choices: ContextLength.lengths.map { (String($0), ContextLength.title($0)) },
++            kind: .choice(standard: "自动", choices: ContextLength.lengths.map { (String($0), ContextLength.title($0)) },
+                           custom: Value(prompt: "100K", message: ContextLength.message,
+                                         parse: { ContextLength.parse($0).map(String.init) },
+                                         text: { Int($0).map(ContextLength.text) ?? $0 },
+                                         title: { Int($0).map(ContextLength.title) ?? $0 }))),
+         LaunchOption(
+-            flag: "--max-memory", title: "Memory limit",
+-            help: "The most memory the model may use, to leave room for other apps. Auto gives it what this Mac can.",
++            flag: "--max-memory", title: "内存上限",
++            help: "限制模型占用的内存，为其他应用留出空间。选择“自动”会根据本机可用内存分配。",
+             section: .main,
+-            kind: .choice(standard: "Auto", choices: ServeSettings.memoryLimits(memory: Catalog.memory).map { ("\($0)G", "\($0) GB") },
+-                          custom: Value(prompt: "40", message: "Gigabytes, a whole number. This Mac has \(Catalog.memory) GB.",
++            kind: .choice(standard: "自动", choices: ServeSettings.memoryLimits(memory: Catalog.memory).map { ("\($0)G", "\($0) GB") },
++                          custom: Value(prompt: "40", message: "请输入整数，单位为 GB。本机共有 \(Catalog.memory) GB 内存。",
+                                         parse: { Int($0.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? "\($0)G" : nil } },
+                                         text: { String($0.dropLast()) }, title: { "\($0.dropLast()) GB" }))),
+         LaunchOption(
+-            flag: "--max-concurrent-requests", title: "Max concurrent requests",
+-            help: "How many requests can run at once. Higher limits use more memory and can leave less room for context.",
++            flag: "--max-concurrent-requests", title: "最大并发请求数",
++            help: "同时处理的请求数。并发越多，占用内存越大，可用上下文可能越短。",
+             section: .main,
+             kind: .choice(standard: "4", choices: [1, 2, 3, 5, 6, 7, 8].map { (String($0), String($0)) }, custom: nil)),
+         LaunchOption(
+-            flag: "--gpu-share", title: "Energy Mode",
+-            help: "Balanced and Power Saver use less GPU time to save power, but replies take longer. Changes apply immediately.",
++            flag: "--gpu-share", title: "能耗模式",
++            help: "均衡和节能模式会减少 GPU 使用时间，回复也会变慢。更改立即生效。",
+             section: .main,
+-            kind: .choice(standard: "High Performance", choices: GpuShare.presets, custom: nil)),
++            kind: .choice(standard: "高性能", choices: GpuShare.presets, custom: nil)),
+         LaunchOption(
+-            flag: "--idle-release", title: "Free memory when idle",
+-            help: "An idle model frees its memory and loads again with the next message.",
++            flag: "--idle-release", title: "闲置时释放内存",
++            help: "模型闲置时释放内存，收到下一条消息时重新加载。",
+             section: .main,
+-            kind: .choice(standard: "After 10 Minutes",
+-                          choices: [("30m", "After 30 Minutes"), ("1h", "After 1 Hour"), ("off", "Never")],
+-                          custom: duration(message: "Seconds, or with s, m or h, such as 45m."))),
++            kind: .choice(standard: "10 分钟后",
++                          choices: [("30m", "30 分钟后"), ("1h", "1 小时后"), ("off", "从不")],
++                          custom: duration(message: "输入秒数，或使用 s、m、h 指定单位，例如 45m。"))),
+         LaunchOption(
+-            flag: "--language-only", title: "Text only",
+-            help: "Leaves the model’s vision out: it loads less, and refuses images and PDFs.",
++            flag: "--language-only", title: "仅文本",
++            help: "不加载视觉组件，减少内存占用。模型将不接收图片和 PDF。",
+             section: .main, kind: .toggle(on: true)),
+     ]
+ 
+@@ -512,234 +512,234 @@ extension LaunchOption {
+ 
+     private static let memory: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--weights", title: "Weights",
+-            help: "Original loads every weight as the model’s files store it. Auto loads a model’s BF16 and F16 projections and head in 8 bits: about half their memory and faster answers, at a small cost in precision.",
+-            section: .memory, kind: .choice(standard: "Original", choices: [("auto", "Auto")], custom: nil)),
++            flag: "--weights", title: "权重",
++            help: "原始精度按文件中的格式加载权重。自动模式以 8 位加载 BF16 和 F16 投影层及输出头，约节省一半相关内存，回答更快，精度略有损失。",
++            section: .memory, kind: .choice(standard: "原始精度", choices: [("auto", "自动")], custom: nil)),
+         LaunchOption(
+-            flag: "--kv-format", title: "KV cache",
+-            help: "How the model keeps what it has read in memory. 16-bit takes twice the memory. 4-bit is for Qwen4-35B-A3B, which was trained with it, and takes a little over half.",
++            flag: "--kv-format", title: "KV 缓存",
++            help: "用于保留模型已读取的内容。16 位占用的内存是 8 位的两倍。Qwen4-35B-A3B 支持训练时使用的 4 位格式，占用略多于 8 位的一半。",
+             section: .memory,
+             kind: .choice(standard: "8-bit", choices: [("bf16", "16-bit"), ("nvfp4", "4-bit")], custom: nil)),
+         LaunchOption(
+-            flag: "--state-format", title: "Active state precision",
+-            help: "Precision of recurrent states for requests in progress. Using 16 bits halves their memory use.",
++            flag: "--state-format", title: "运行状态精度",
++            help: "处理中请求的循环状态精度。使用 16 位可将这部分内存占用减半。",
+             section: .memory, kind: .choice(standard: "32-bit", choices: [("bf16", "16-bit")], custom: nil)),
+         LaunchOption(
+-            flag: "--cached-states", title: "Cached state precision",
+-            help: "Precision of recurrent states saved in memory and on the SSD. Exact preserves the active state’s precision and can use up to 3.25 times as much space as 8-bit.",
+-            section: .memory, kind: .choice(standard: "8-bit", choices: [("exact", "Exact")], custom: nil)),
++            flag: "--cached-states", title: "缓存状态精度",
++            help: "保存在内存与 SSD 上的循环状态精度。保留运行时精度最多占用 8 位格式的 3.25 倍空间。",
++            section: .memory, kind: .choice(standard: "8-bit", choices: [("exact", "与运行时一致")], custom: nil)),
+         LaunchOption(
+-            flag: "--expert-memory", title: "Expert cache",
+-            help: "MoE expert weights kept in memory; the others are read from the SSD as needed. Auto gives them what the context leaves. All keeps every expert in memory.",
+-            section: .memory, kind: .choice(standard: "Auto", choices: [("off", "All")], custom: size(example: "16G"))),
++            flag: "--expert-memory", title: "专家缓存",
++            help: "保留在内存中的 MoE 专家权重，其余按需从 SSD 读取。自动模式使用分配上下文后剩下的内存，选择“全部”则加载所有专家。",
++            section: .memory, kind: .choice(standard: "自动", choices: [("off", "全部")], custom: size(example: "16G"))),
+         LaunchOption(
+-            flag: "--ple-memory", title: "PLE table",
+-            help: "Memory for the per-layer n-gram embedding table of Qwen3.8-Flash-Next and Qwen4-35B-A3B; the rest is read from the SSD. All loads the whole table: 11.5 GB for Qwen4-35B-A3B's 4-bit GGUF, 28.8 GB for Flash-Next's.",
+-            section: .memory, kind: .choice(standard: "Auto", choices: [("off", "All")], custom: size(example: "2G"))),
++            flag: "--ple-memory", title: "PLE 嵌入表",
++            help: "Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 的逐层 n-gram 嵌入表占用的内存，其余从 SSD 读取。全部加载 4 位 GGUF 时，Qwen4-35B-A3B 需 11.5 GB，Flash-Next 需 28.8 GB。",
++            section: .memory, kind: .choice(standard: "自动", choices: [("off", "全部")], custom: size(example: "2G"))),
+         LaunchOption(
+-            flag: "--sparse-kv-memory", title: "Sparse KV cache",
+-            help: "Memory for the sparse-attention KV blocks Qwen3.8-Flash-Next and Qwen4-35B-A3B read back from the SSD; never below its floor.",
+-            section: .memory, kind: .choice(standard: "Auto", choices: [], custom: size(example: "1200M")),
++            flag: "--sparse-kv-memory", title: "稀疏 KV 缓存",
++            help: "为 Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 从 SSD 读回的稀疏注意力 KV 块分配内存，实际分配不会低于模型要求的下限。",
++            section: .memory, kind: .choice(standard: "自动", choices: [], custom: size(example: "1200M")),
+             requires: [ssdCache]),
+     ]
+ 
+     private static let cache: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--max-cache-disk", title: "Size",
+-            help: "Room on the SSD for earlier prompts, so a long conversation goes on without reading it again. Auto follows the free space.",
++            flag: "--max-cache-disk", title: "容量",
++            help: "用 SSD 缓存历史提示词，继续长对话时可避免重复读取。自动模式根据可用磁盘空间调整。",
+             section: .cache,
+-            kind: .choice(standard: "Auto", choices: [("0", "Off"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")],
++            kind: .choice(standard: "自动", choices: [("0", "关闭"), ("16G", "16 GB"), ("32G", "32 GB"), ("64G", "64 GB")],
+                           custom: size(example: "48G"))),
+         LaunchOption(
+-            flag: "--max-cache-disk-writes", title: "Daily write budget",
+-            help: "How much this server can write to the SSD cache per day on average. The budget starts 25% full and refills continuously.",
++            flag: "--max-cache-disk-writes", title: "每日写入额度",
++            help: "服务每天平均可写入 SSD 缓存的数据量。初始可用额度为 25%，之后持续补充。",
+             section: .cache,
+-            kind: .choice(standard: "No Limit", choices: [("100G", "100 GB"), ("200G", "200 GB"), ("500G", "500 GB")],
++            kind: .choice(standard: "不限", choices: [("100G", "100 GB"), ("200G", "200 GB"), ("500G", "500 GB")],
+                           custom: size(example: "300G")),
+             requires: [ssdCache]),
+         LaunchOption(
+-            flag: "--cache-history-spacing", title: "Checkpoint interval",
+-            help: "Set the spacing between checkpoints in earlier turns. Shorter intervals can speed up edits but write more data to the SSD.",
++            flag: "--cache-history-spacing", title: "检查点间隔",
++            help: "设置历史对话中检查点的间隔。间隔越短，编辑后响应可能越快，但写入 SSD 的数据也越多。",
+             section: .cache,
+-            kind: .choice(standard: "Every \(ContextLength.figure(HistorySpacing.standard)) tokens",
++            kind: .choice(standard: "每 \(ContextLength.figure(HistorySpacing.standard)) 个词元",
+                           choices: [HistorySpacing.floor, 16 * 1024].map {
+-                              (ContextLength.text($0), "Every \(ContextLength.figure($0)) tokens")
++                              (ContextLength.text($0), "每 \(ContextLength.figure($0)) 个词元")
+                           },
+                           custom: Value(prompt: "12K",
+-                                        message: "A token count from \(ContextLength.figure(HistorySpacing.floor)) up, such as 12K.",
++                                        message: "词元数至少为 \(ContextLength.figure(HistorySpacing.floor))，例如 12K。",
+                                         parse: { ContextLength.parse($0).flatMap { $0 >= HistorySpacing.floor ? ContextLength.text($0) : nil } })),
+             requires: [ssdCache]),
+         LaunchOption(
+-            flag: "--persistent-cache", title: "Keep after stopping",
+-            help: "Keep the SSD cache when the model stops so the next session can reuse it.",
++            flag: "--persistent-cache", title: "停止后保留缓存",
++            help: "停止模型后保留 SSD 缓存，供下次使用。",
+             section: .cache, kind: .toggle(on: true), requires: [ssdCache]),
+         LaunchOption(
+-            flag: "--cache-dir", title: "Folder",
+-            help: "Choose where to store the persistent SSD cache.",
++            flag: "--cache-dir", title: "文件夹",
++            help: "选择持久化 SSD 缓存的存放位置。",
+             section: .cache, kind: .folder,
+-            requires: [Requirement("Turn on “Keep after stopping”.") { $0["--persistent-cache"] == "true" }, ssdCache]),
++            requires: [Requirement("请开启“停止后保留缓存”。") { $0["--persistent-cache"] == "true" }, ssdCache]),
+     ]
+ 
+     private static let inference: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--loop-adapter", title: "Loop",
+-            help: "Run the middle layers of Qwen4 twice or three times per token. This slows replies and downloads a 24 MB adapter on first use.",
++            flag: "--loop-adapter", title: "循环推理",
++            help: "生成每个词元时，将 Qwen4 中间层运行两次或三次。回复速度会降低，首次使用会下载 24 MB 适配器。",
+             section: .inference,
+-            kind: .choice(standard: "Off",
+-                          choices: [("\(LaunchOption.loopedQwen4):mlx/default_t2", "2 Passes"),
+-                                    ("\(LaunchOption.loopedQwen4):mlx/default_t3", "3 Passes")],
++            kind: .choice(standard: "关闭",
++                          choices: [("\(LaunchOption.loopedQwen4):mlx/default_t2", "循环 2 次"),
++                                    ("\(LaunchOption.loopedQwen4):mlx/default_t3", "循环 3 次")],
+                           custom: nil)),
+         LaunchOption(
+-            flag: "--verify-rows", title: "Prefer repeatable output",
+-            help: "Verify the full draft at each step. This can slow replies. Changes in cache or workload can still affect output.",
+-            section: .inference, kind: .choice(standard: "Off", choices: [("all", "On")], custom: nil)),
++            flag: "--verify-rows", title: "优先保证输出可重复",
++            help: "每一步都验证完整的草稿序列，可能降低回复速度。缓存和负载变化仍会影响输出。",
++            section: .inference, kind: .choice(standard: "关闭", choices: [("all", "开启")], custom: nil)),
+         LaunchOption(
+-            flag: "--disable-ane", title: "Neural Engine for long prompts",
+-            help: "Reads long prompts faster on models that can use it.",
++            flag: "--disable-ane", title: "用神经网络引擎处理长提示词",
++            help: "支持此功能的模型可以更快读取长提示词。",
+             section: .inference, kind: .toggle(on: false)),
+         LaunchOption(
+-            flag: "--recalibrate-ane", title: "Recalibrate Neural Engine",
+-            help: "Measures again at each start how much of a long prompt the Neural Engine reads, which makes the start longer. Turn it on if long prompts read slower than they should, start the model once, then turn it off.",
++            flag: "--recalibrate-ane", title: "重新校准神经网络引擎",
++            help: "每次启动时重新测量神经网络引擎处理长提示词的比例，启动时间会延长。若长提示词读取过慢，请开启此项，启动一次模型，然后关闭此项。",
+             section: .inference, kind: .toggle(on: true),
+-            requires: [Requirement("Turn on “Neural Engine for long prompts”.") { $0["--disable-ane"] != "true" }]),
++            requires: [Requirement("请开启“用神经网络引擎处理长提示词”。") { $0["--disable-ane"] != "true" }]),
+         LaunchOption(
+-            flag: "--activations", title: "Activation precision",
+-            help: "Auto uses 8-bit activations for some operations on M5 and newer Macs to improve speed. Choose 16-bit to avoid this loss of precision.",
+-            section: .inference, kind: .choice(standard: "Auto", choices: [("auto", "Auto"), ("bf16", "16-bit")], custom: nil)),
++            flag: "--activations", title: "激活值精度",
++            help: "在 M5 及更新的 Mac 上，自动模式会对部分运算使用 8 位激活值以提高速度。选择 16 位可避免这部分精度损失。",
++            section: .inference, kind: .choice(standard: "自动", choices: [("auto", "自动"), ("bf16", "16-bit")], custom: nil)),
+     ]
+ 
+     private static let network: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--port", title: "Port",
+-            help: "Where the model answers, for the chat, coding agents and other apps.",
++            flag: "--port", title: "端口",
++            help: "对话、编程助手和其他应用连接模型所用的端口。",
+             section: .network,
+             kind: .text(Value(prompt: String(ServeSettings.defaultPort), message: "",
+                               parse: { Int($0).flatMap { (1...65535).contains($0) ? String($0) : nil } }), list: false)),
+         LaunchOption(
+-            flag: "--host", title: "Listen on",
+-            help: "This Mac only, or every network it is on, for other devices to reach the model.",
++            flag: "--host", title: "监听范围",
++            help: "仅允许本机访问，或监听所有已连接的网络，允许其他设备访问模型。",
+             section: .network,
+-            kind: .choice(standard: "This Mac Only", choices: [("0.0.0.0", "All Networks")], custom: nil),
++            kind: .choice(standard: "仅本机", choices: [("0.0.0.0", "所有网络")], custom: nil),
+             warning: { $0["--host"] != nil && $0.apiKey == nil
+-                ? "Any device on these networks can use the model. Set an API key to require one." : nil }),
++                ? "这些网络上的所有设备都可使用模型。设置 API 密钥可要求访问者提供密钥。" : nil }),
+         LaunchOption(
+-            flag: "--allowed-host", title: "Allowed hostnames",
+-            help: "Additional hostnames clients can use to reach this Mac, such as a DNS name.",
++            flag: "--allowed-host", title: "允许的主机名",
++            help: "客户端可用来访问本机的其他主机名，例如 DNS 名称。",
+             section: .network,
+-            kind: .text(Value(prompt: "None", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
++            kind: .text(Value(prompt: "无", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
+                         list: true)),
+         LaunchOption(
+-            flag: "--allowed-origin", title: "Allowed web origins",
+-            help: "Web origins allowed to call the API from a browser, such as tauri://localhost.",
++            flag: "--allowed-origin", title: "允许的网页来源",
++            help: "允许在浏览器中调用 API 的网页来源，例如 tauri://localhost。",
+             section: .network,
+-            kind: .text(Value(prompt: "None", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
++            kind: .text(Value(prompt: "无", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
+                         list: true),
+             warning: { $0["--allowed-origin"].map(items)?.contains("*") == true && $0.apiKey == nil
+-                ? "Any website open in a browser can use the model. Set an API key to require one." : nil }),
++                ? "浏览器中打开的任意网站都能使用模型。设置 API 密钥可限制访问。" : nil }),
+         LaunchOption(
+-            flag: "--api-key", title: "API key",
+-            help: "A key every request but the chat page’s must carry. Splash’s own chat and coding agents send it.",
++            flag: "--api-key", title: "API 密钥",
++            help: "除对话页面本身外，每个请求都必须携带此密钥。Splash 内置对话和编程助手会自动发送。",
+             section: .network, kind: .secret),
+         LaunchOption(
+-            flag: "--no-webui", title: "Browser chat page",
+-            help: "The chat page at the model’s address, for a browser.",
++            flag: "--no-webui", title: "网页版对话",
++            help: "在浏览器中访问模型地址时显示对话页面。",
+             section: .network, kind: .toggle(on: false)),
+     ]
+ 
+     private static let api: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--default-reasoning-effort", title: "Default thinking level",
+-            help: "Used when a request leaves the thinking level unspecified. Chat has its own setting.",
++            flag: "--default-reasoning-effort", title: "默认思考深度",
++            help: "请求未指定思考深度时使用。内置对话可单独设置。",
+             section: .api,
+-            kind: .choice(standard: "Model’s Default",
+-                          choices: [("none", "No Thinking"), ("minimal", "Minimal"), ("low", "Low"), ("medium", "Medium"),
+-                                    ("high", "High"), ("xhigh", "Extra High"), ("max", "Max")], custom: nil)),
++            kind: .choice(standard: "模型默认值",
++                          choices: [("none", "不思考"), ("minimal", "最低"), ("low", "低"), ("medium", "中"),
++                                    ("high", "高"), ("xhigh", "极高"), ("max", "最高")], custom: nil)),
+         LaunchOption(
+-            flag: "--thinking-token-budget", title: "Thinking token limit",
+-            help: "Limit how many tokens the model can spend thinking unless the request specifies its own limit.",
++            flag: "--thinking-token-budget", title: "思考词元上限",
++            help: "限制模型思考时可使用的词元数。请求指定上限时以请求为准。",
+             section: .api,
+-            kind: .choice(standard: "No Limit", choices: [], custom: Value(prompt: "4096", message: "Tokens, a whole number.",
++            kind: .choice(standard: "不限", choices: [], custom: Value(prompt: "4096", message: "请输入整数词元数。",
+                                                                           parse: whole))),
+         LaunchOption(
+-            flag: "--thinking-end-text", title: "Thinking cutoff text",
+-            help: "Text inserted at the thinking token limit. End with </think> and include no other special tokens.",
++            flag: "--thinking-end-text", title: "思考截断文本",
++            help: "达到思考词元上限时插入的文本。请以 </think> 结尾，且不要包含其他特殊词元。",
+             section: .api,
+-            kind: .text(Value(prompt: "Model’s Default", message: "", parse: { $0.isEmpty ? nil : $0 }), list: false)),
++            kind: .text(Value(prompt: "模型默认值", message: "", parse: { $0.isEmpty ? nil : $0 }), list: false)),
+         LaunchOption(
+-            flag: "--strict-thinking", title: "Prevent early stop during thinking",
+-            help: "Ignore stop tokens during thinking. Choose “When Tools Are Available” to apply this only to requests that allow tool calls. Output limits still apply.",
++            flag: "--strict-thinking", title: "防止思考提前结束",
++            help: "思考时忽略停止词元。选择“仅在有可用工具时”会将此设置限定在允许调用工具的请求上。输出上限仍然有效。",
+             section: .api,
+-            kind: .choice(standard: "Off", choices: [("auto", "When Tools Are Available"), ("on", "Always")], custom: nil)),
++            kind: .choice(standard: "关闭", choices: [("auto", "仅在有可用工具时"), ("on", "始终")], custom: nil)),
+         LaunchOption(
+-            flag: "--served-model-name", title: "Model aliases",
+-            help: "Additional names apps can use to request this model.",
++            flag: "--served-model-name", title: "模型别名",
++            help: "其他应用可用这些名称调用该模型。",
+             section: .api,
+-            kind: .text(Value(prompt: "None", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
++            kind: .text(Value(prompt: "无", message: "", parse: { items($0).isEmpty ? nil : items($0).joined(separator: ", ") }),
+                         list: true)),
+         LaunchOption(
+-            flag: "--announce-served-name", title: "Return first alias",
+-            help: "Use the first alias in API responses and list it first in the model list.",
++            flag: "--announce-served-name", title: "返回首个别名",
++            help: "在 API 响应中使用第一个别名，并将它排在模型列表首位。",
+             section: .api, kind: .toggle(on: true),
+-            requires: [Requirement("Add a model alias first.") { $0["--served-model-name"] != nil }]),
++            requires: [Requirement("请先添加模型别名。") { $0["--served-model-name"] != nil }]),
+         LaunchOption(
+-            flag: "--sampling-default", title: "Sampling defaults",
+-            help: "The sampling of requests that set none; the Server page shows a field for each setting (`Sampling`).",
++            flag: "--sampling-default", title: "默认采样参数",
++            help: "请求未指定采样参数时使用的默认值。可在服务面板逐项设置。",
+             section: .api,
+             kind: .text(Value(prompt: "temperature=0.7",
+-                              message: "Name=value pairs, split at commas, each name one of \(samplingNames.formatted(.list(type: .or))); top_k a whole number.",
++                              message: "使用英文逗号分隔多个“名称=值”，名称可选 \(samplingNames.formatted(.list(type: .or)))，top_k 须为整数。",
+                               parse: { samplingDefaults($0) }), list: true)),
+     ]
+ 
+     private static let requests: [LaunchOption] = [
+         LaunchOption(
+-            flag: "--request-timeout", title: "Request timeout",
+-            help: "How long a request may wait and run before it ends with an error.",
++            flag: "--request-timeout", title: "请求超时",
++            help: "请求从排队到运行结束的最长时间，超时将报错。",
+             section: .requests,
+-            kind: .choice(standard: "None", choices: [("5m", "5 Minutes"), ("30m", "30 Minutes"), ("1h", "1 Hour")],
+-                          custom: duration(message: "Seconds, or with s, m or h, such as 10m."))),
++            kind: .choice(standard: "无", choices: [("5m", "5 分钟"), ("30m", "30 分钟"), ("1h", "1 小时")],
++                          custom: duration(message: "输入秒数，或使用 s、m、h 指定单位，例如 10m。"))),
+         LaunchOption(
+-            flag: "--shutdown-timeout", title: "Shutdown grace period",
+-            help: "How long active requests have to finish when you stop or switch models. Waiting and new requests are rejected.",
++            flag: "--shutdown-timeout", title: "停止前等待时间",
++            help: "停止或切换模型时，允许正在处理的请求继续运行的时间。排队和新到的请求将被拒绝。",
+             section: .requests,
+-            kind: .choice(standard: "5 Seconds", choices: [("0", "Stop Immediately"), ("10", "10 Seconds"), ("15", "15 Seconds")],
+-                          custom: Value(prompt: "8", message: "Seconds, 0 to 15.", parse: { text in
++            kind: .choice(standard: "5 秒", choices: [("0", "立即停止"), ("10", "10 秒"), ("15", "15 秒")],
++                          custom: Value(prompt: "8", message: "请输入 0 至 15 秒。", parse: { text in
+                               let value = text.trimmingCharacters(in: .whitespaces)
+                               return Double(value).map { (0...15).contains($0) } == true ? value : nil
+                           }))),
+         LaunchOption(
+-            flag: "--queue-size", title: "Max total requests",
+-            help: "Counts both running and waiting requests. Additional requests are rejected.",
++            flag: "--queue-size", title: "请求总数上限",
++            help: "包括运行中和排队中的请求，超出上限将拒绝新请求。",
+             section: .requests,
+-            kind: .choice(standard: "32", choices: [], custom: Value(prompt: "64", message: "A whole number.", parse: whole))),
++            kind: .choice(standard: "32", choices: [], custom: Value(prompt: "64", message: "请输入整数。", parse: whole))),
+         LaunchOption(
+-            flag: "--max-request-size", title: "Request size",
+-            help: "The largest request body, images and PDFs included.",
++            flag: "--max-request-size", title: "请求大小",
++            help: "请求体大小上限，包括图片和 PDF。",
+             section: .requests, kind: .choice(standard: "128 MB", choices: [], custom: size(example: "256M"))),
+         LaunchOption(
+-            flag: "--max-image-pixels", title: "Image pixels",
+-            help: "The most pixels an image is resized to, 65,536 to 4,194,304.",
++            flag: "--max-image-pixels", title: "图片像素数",
++            help: "图片缩放后的最大像素数，范围为 65,536 至 4,194,304。",
+             section: .requests,
+-            kind: .choice(standard: "4,194,304", choices: [], custom: Value(prompt: "1048576", message: "Pixels, 65,536 to 4,194,304.",
++            kind: .choice(standard: "4,194,304", choices: [], custom: Value(prompt: "1048576", message: "像素数须在 65,536 至 4,194,304 之间。",
+                                                                            parse: whole)),
+-            requires: [Requirement("Turn off “Text only” to enable vision.") { !$0.textOnly }]),
++            requires: [Requirement("关闭“仅文本”以启用视觉功能。") { !$0.textOnly }]),
+         LaunchOption(
+-            flag: "--decode-share", title: "Decode-to-prefill time ratio",
+-            help: "At 0.5, allow half a second of generation per second spent processing new prompts. Set to 0 to alternate one step at a time.",
++            flag: "--decode-share", title: "解码与预填充耗时比",
++            help: "设为 0.5 时，每处理 1 秒新提示词，允许生成 0.5 秒内容。设为 0 时，两者逐步交替进行。",
+             section: .requests,
+-            kind: .choice(standard: "0.5", choices: [], custom: Value(prompt: "1", message: "A number, 0 or more.",
++            kind: .choice(standard: "0.5", choices: [], custom: Value(prompt: "1", message: "请输入大于或等于 0 的数值。",
+                                                                      parse: { Double($0).flatMap { $0 >= 0 ? String($0) : nil } }))),
+         LaunchOption(
+-            flag: "--allow-idle-sleep", title: "Keep Mac awake while answering",
+-            help: "The Mac doesn’t sleep in the middle of an answer; the display still may.",
++            flag: "--allow-idle-sleep", title: "回答时防止 Mac 休眠",
++            help: "模型回答时 Mac 保持唤醒，显示器仍可休眠。",
+             section: .requests, kind: .toggle(on: false)),
+     ]
+ 
+     /// What the options of the SSD cache need: the cache itself.
+-    private static let ssdCache = Requirement("Turn on the SSD cache by choosing a size.") { $0["--max-cache-disk"] != "0" }
++    private static let ssdCache = Requirement("请选择容量以开启 SSD 缓存。") { $0["--max-cache-disk"] != "0" }
+ 
+     /// A size typed in, as `splash serve` takes one: bytes, or a number with K, M or G.
+     private static func size(example: String) -> Value {
+-        Value(prompt: example, message: "A size with K, M or G, such as \(example).",
++        Value(prompt: example, message: "请使用 K、M 或 G 指定容量，例如 \(example)。",
+               parse: { text in
+                   let value = text.trimmingCharacters(in: .whitespaces).uppercased().replacing(/\s+/, with: "")
+                   return value.wholeMatch(of: /\d+(\.\d+)?[KMG]|\d+/) != nil ? value : nil
+@@ -793,23 +793,23 @@ enum Sampling {
+ 
+     /// Those shown first, whose defaults a model's family publishes.
+     static let main = [
+-        Setting(name: "temperature", title: "Temperature", help: "How freely the model picks its words: 0 always takes the likeliest, higher values vary more.",
+-                neutral: "1", message: "A number from 0 to 2.", accepts: { 0...2 ~= $0 }),
+-        Setting(name: "top_p", title: "Top P", help: "Picks only among the likeliest words that together make up this share of the probability.",
+-                neutral: "1", message: "A number above 0, up to 1.", accepts: { $0 > 0 && $0 <= 1 }),
+-        Setting(name: "top_k", title: "Top K", help: "Picks only among this many of the likeliest words; 0 sets no limit.",
+-                neutral: "0", message: "A whole number, 0 for no limit.", accepts: { $0 >= -1 && $0 == $0.rounded() }),
++        Setting(name: "temperature", title: "温度", help: "调节选词的自由度。0 表示始终选取概率最高的词元，值越大，输出变化越多。",
++                neutral: "1", message: "请输入 0 至 2 之间的数值。", accepts: { 0...2 ~= $0 }),
++        Setting(name: "top_p", title: "Top P", help: "从概率由高到低累计选取候选词元，达到该概率总和后停止。",
++                neutral: "1", message: "请输入大于 0 且不超过 1 的数值。", accepts: { $0 > 0 && $0 <= 1 }),
++        Setting(name: "top_k", title: "Top K", help: "仅从概率最高的指定数量的词元中选择。0 表示不限。",
++                neutral: "0", message: "请输入整数，0 表示不限。", accepts: { $0 >= -1 && $0 == $0.rounded() }),
+     ]
+     /// The others, under More sampling options.
+     static let more = [
+-        Setting(name: "presence_penalty", title: "Presence penalty", help: "Makes words already used less likely, however often they were.",
+-                neutral: "0", message: "A number from -2 to 2.", accepts: { -2...2 ~= $0 }),
+-        Setting(name: "frequency_penalty", title: "Frequency penalty", help: "Makes words less likely the more often they were used.",
+-                neutral: "0", message: "A number from -2 to 2.", accepts: { -2...2 ~= $0 }),
+-        Setting(name: "repetition_penalty", title: "Repetition penalty", help: "Divides the likelihood of words already in the conversation; 1 changes nothing.",
+-                neutral: "1", message: "A number above 0.", accepts: { $0 > 0 }),
+-        Setting(name: "min_p", title: "Min P", help: "Drops words less likely than this share of the likeliest one.",
+-                neutral: "0", message: "A number from 0 to 1.", accepts: { 0...1 ~= $0 }),
++        Setting(name: "presence_penalty", title: "存在惩罚", help: "降低已出现词元的概率，与出现次数无关。",
++                neutral: "0", message: "请输入 -2 至 2 之间的数值。", accepts: { -2...2 ~= $0 }),
++        Setting(name: "frequency_penalty", title: "频率惩罚", help: "词元出现次数越多，再次选中它的概率越低。",
++                neutral: "0", message: "请输入 -2 至 2 之间的数值。", accepts: { -2...2 ~= $0 }),
++        Setting(name: "repetition_penalty", title: "重复惩罚", help: "按此系数降低对话中已出现词元的概率。1 表示不变。",
++                neutral: "1", message: "请输入大于 0 的数值。", accepts: { $0 > 0 }),
++        Setting(name: "min_p", title: "Min P", help: "排除概率低于最高概率乘以该比例的词元。",
++                neutral: "0", message: "请输入 0 至 1 之间的数值。", accepts: { 0...1 ~= $0 }),
+     ]
+ 
+     /// The settings kept in `stored`, the option's value, by name.
+@@ -841,8 +841,8 @@ enum Sampling {
+     /// that the model's default applies.
+     static func placeholder(_ setting: Setting, _ family: ModelFamily) -> String {
+         guard main.contains(where: { $0.name == setting.name }) else { return setting.neutral }
+-        guard let value = family.sampling?[setting.name] else { return "Model’s Default" }
+-        if setting.name == "top_k", value <= 0 { return "Off" }
++        guard let value = family.sampling?[setting.name] else { return "模型默认值" }
++        if setting.name == "top_k", value <= 0 { return "关闭" }
+         return Int(exactly: value).map(String.init) ?? String(value)
+     }
+ }
+@@ -852,7 +852,7 @@ enum Sampling {
+ /// lowest preset matches LEAST_GPU_SHARE_PERCENT in the server.
+ enum GpuShare {
+     static let least = 50
+-    static let presets = [(value: "75", title: "Balanced"), (value: String(least), title: "Power Saver")]
++    static let presets = [(value: "75", title: "均衡"), (value: String(least), title: "节能")]
+ }
+ 
+ /// How far apart, in tokens, the SSD cache writes a conversation's earlier turns
+@@ -873,7 +873,7 @@ enum ContextLength {
+ 
+     /// A length as the menu names it: 32K tokens, 1M tokens, 100,000 tokens.
+     static func title(_ tokens: Int) -> String {
+-        "\(figure(tokens)) tokens"
++        "\(figure(tokens)) 个词元"
+     }
+ 
+     /// A length in short: 32K, 1M, 100,000.
+@@ -891,18 +891,18 @@ enum ContextLength {
+     /// What the sheet that asks for a length says, for a model of `family`: the most it serves,
+     /// and whether YaRN stretches its own window that far.
+     static let message: @Sendable (ModelFamily) -> String = { family in
+-        let units = "Tokens, with K for 1024 or M for a million"
++        let units = "词元数，K 表示 1024，M 表示 100 万"
+         guard let window = family.contextTokens, let most = family.maxContextTokens else {
+-            return "\(units), such as 100K or 1M. \(yarn(nil))"
++            return "\(units)，例如 100K 或 1M。\(yarn(nil))"
+         }
+-        guard most > window else { return "\(units), such as 100K; at most \(figure(window)), the model’s own window." }
+-        return "\(units), such as 100K or 1M; at most \(figure(most)). \(yarn(window))"
++        guard most > window else { return "\(units)，例如 100K，最大为模型原生窗口长度 \(figure(window))。" }
++        return "\(units)，例如 100K 或 1M，最大为 \(figure(most))。\(yarn(window))"
+     }
+ 
+     /// What a length past a model's own window `window`, which YaRN stretches, costs: one sentence,
+     /// the window named where it is known.
+     static func yarn(_ window: Int?) -> String {
+-        "Past the model’s own window\(window.map { ", \(figure($0))," } ?? "") it stretches it with YaRN, which changes answers at every length."
++        "超过模型原生窗口\(window.map { "（\(figure($0))）" } ?? "")时，将使用 YaRN 扩展窗口。这会影响所有长度下的回答。"
+     }
+ 
+     /// The most context `splash serve` takes, its MAX_CONTEXT_TOKENS, which a test holds this
+@@ -932,7 +932,7 @@ struct Keychain: Sendable {
+     /// Why the Keychain didn't read or keep the key.
+     struct Failure: LocalizedError {
+         let status: OSStatus
+-        var errorDescription: String? { SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error \(status)." }
++        var errorDescription: String? { SecCopyErrorMessageString(status, nil) as String? ?? "钥匙串错误 \(status)。" }
+     }
+ 
+     private var query: [CFString: Any] {
+diff --git a/app/Sources/Splash/Runtime.swift b/app/Sources/Splash/Runtime.swift
+index 12b2edc..6e66bfd 100644
+--- a/app/Sources/Splash/Runtime.swift
++++ b/app/Sources/Splash/Runtime.swift
+@@ -75,7 +75,7 @@ struct Runtime: Sendable {
+     var dataProblem: String? {
+         guard let value = environment["SPLASH_DATA_DIR"], !value.isEmpty, Self.dataDirectory(value) == nil
+         else { return nil }
+-        return "SPLASH_DATA_DIR must be an absolute path, not “\(value)”. Set it to one, or leave it out, and open Splash again."
++        return "请将 SPLASH_DATA_DIR 从“\(value)”改为绝对路径，或移除此设置，再重新打开 Splash。"
+     }
+ 
+     /// The command line of `splash ARGUMENTS`.
+diff --git a/app/Sources/Splash/Server.swift b/app/Sources/Splash/Server.swift
+index 29d8a4f..5b62d99 100644
+--- a/app/Sources/Splash/Server.swift
++++ b/app/Sources/Splash/Server.swift
+@@ -27,13 +27,13 @@ final class Server {
+         /// Its button: the start with it, or taking the files off the list.
+         var title: String {
+             switch self {
+-            case .memoryLimit(let limit?): "Start with \(limit.dropLast()) GB"
+-            case .memoryLimit(nil): "Start Without a Limit"
+-            case .autoContext: "Start with Auto Context"
+-            case .without(projector: true, draft: true): "Start Without Projector and Draft"
+-            case .without(projector: true, draft: false): "Start Without Projector"
+-            case .without(projector: false, _): "Start Without Draft"
+-            case .removeFromList: "Remove from List"
++            case .memoryLimit(let limit?): "以 \(limit.dropLast()) GB 启动"
++            case .memoryLimit(nil): "不限制内存并启动"
++            case .autoContext: "自动设置上下文并启动"
++            case .without(projector: true, draft: true): "不加载视觉投影和草稿模型并启动"
++            case .without(projector: true, draft: false): "不加载视觉投影并启动"
++            case .without(projector: false, _): "不加载草稿模型并启动"
++            case .removeFromList: "从列表移除"
+             }
+         }
+     }
+@@ -44,17 +44,17 @@ final class Server {
+     /// programs and measures the model's decode steps then, which can take a couple of minutes.
+     /// A start with Loop gets its adapter first, before the server, which starts offline.
+     enum Step: String {
+-        case adapter = "Getting the Loop adapter"
+-        case starting = "Starting"
+-        case loading = "Loading weights"
+-        case warming = "Warming up"
++        case adapter = "正在获取循环适配器"
++        case starting = "正在启动"
++        case loading = "正在加载权重"
++        case warming = "正在预热"
+ 
+         /// Why the step can take long, which the window says while it runs; nil for a step that
+         /// doesn't.
+         var note: String? {
+             switch self {
+-            case .adapter: "The first start with Loop downloads its adapter from Hugging Face, 24 MB."
+-            case .warming: "A model's first start after an install or an update prepares the GPU and can take a couple of minutes."
++            case .adapter: "首次使用循环推理会从 Hugging Face 下载 24 MB 的适配器。"
++            case .warming: "安装或更新后首次启动模型会准备 GPU，可能需要几分钟。"
+             case .starting, .loading: nil
+             }
+         }
+@@ -73,9 +73,9 @@ final class Server {
+     /// What a ready server does: runs the model, sleeps with its weights given back, or recovers
+     /// while the engine, having failed, starts again.
+     enum Serving: String {
+-        case running = "Running"
+-        case sleeping = "Sleeping"
+-        case recovering = "Recovering…"
++        case running = "运行中"
++        case sleeping = "休眠中"
++        case recovering = "正在恢复…"
+     }
+ 
+     private(set) var phase = Phase.stopped {
+@@ -98,14 +98,14 @@ final class Server {
+             return "\(Self.downloadingAdapter) · \(adapterDownload.fraction.formatted(.percent.precision(.fractionLength(0))))"
+         }
+         guard step == .warming, let warmup else { return "\(step.rawValue)…" }
+-        return "\(step.rawValue) · \(warmup.steps_done) of \(warmup.steps)"
++        return "\(step.rawValue) · \(warmup.steps_done) / \(warmup.steps)"
+     }
+     /// `stepPhrase` as VoiceOver announces it, at each change: the adapter's download once, not at
+     /// each percent of it, which on a slow network would be a hundred announcements.
+     var announcedStep: String {
+         step == .adapter && adapterDownload != nil ? Self.downloadingAdapter : stepPhrase
+     }
+-    private static let downloadingAdapter = "Downloading the Loop adapter"
++    private static let downloadingAdapter = "正在下载循环适配器"
+     /// The model starting, served or last failed.
+     private(set) var model: String?
+     /// The start to make once the model stopping has stopped.
+@@ -378,7 +378,7 @@ final class Server {
+                     self.fetchAdapter(model, from: start)
+                 })
+         } catch {
+-            refuse("Splash couldn’t prepare the model: \(error.localizedDescription)")
++            refuse("模型准备失败：\(error.localizedDescription)")
+         }
+     }
+ 
+@@ -404,7 +404,7 @@ final class Server {
+                 exited: { [weak self] in self?.fetched($0, model: model, from: start) }
+             )
+         } catch {
+-            phase = .failed("Splash couldn’t get the Loop adapter: \(error.localizedDescription)")
++            phase = .failed("无法获取循环适配器：\(error.localizedDescription)")
+         }
+     }
+ 
+@@ -423,7 +423,7 @@ final class Server {
+                 exited: { [weak self] in self?.exited($0) }
+             )
+         } catch {
+-            phase = .failed("Splash couldn’t start it: \(error.localizedDescription)")
++            phase = .failed("启动失败：\(error.localizedDescription)")
+             return
+         }
+         let pid = child!.pid
+@@ -462,7 +462,7 @@ final class Server {
+         guard finishedChild() else { return }
+         if status != 0 {
+             let reason = adapterFailure.map { Installer.problem($0, model: settings["--loop-adapter"] ?? "") }
+-            phase = .failed("Splash couldn’t get the Loop adapter. " + (reason ?? "The log has the details."))
++            phase = .failed("无法获取循环适配器。" + (reason ?? "详情请查看日志。"))
+         } else {
+             step = .starting
+             stepSince = .now
+@@ -517,9 +517,9 @@ final class Server {
+             return problem(failure, port: port, autoWeights: autoWeights)
+         }
+         if let holder, holder != pid {
+-            return "Another Splash server is using port \(port). Stop it, or choose another port in Launch Options › Advanced › Network and Access."
++            return "其他 Splash 服务正在使用端口 \(port)。请停止该服务，或在“启动选项 › 高级 › 网络与访问”中选择其他端口。"
+         }
+-        return "It stopped unexpectedly. The log has the details."
++        return "程序意外停止，详情请查看日志。"
+     }
+ 
+     /// What the launch options would need for a start that failed with `settings` on a Mac with
+@@ -550,7 +550,7 @@ final class Server {
+ 
+     /// That another app holds `port`.
+     nonisolated static func portTaken(_ port: Int) -> String {
+-        "Port \(port) is in use by another app. Quit that app, or choose another port in Launch Options › Advanced › Network and Access."
++        "端口 \(port) 正被其他应用占用。请退出该应用，或在“启动选项 › 高级 › 网络与访问”中选择其他端口。"
+     }
+ 
+     /// A failure on `port` in the words of the launch options: the model, with its reserves,
+@@ -564,37 +564,37 @@ final class Server {
+     nonisolated static func problem(_ failure: ServeRecord.Failure, port: Int, autoWeights: Bool = false) -> String {
+         switch (failure.kind, failure.bound) {
+         case ("memory_budget", "max_memory"):
+-            return "It needs \(Format.memory(failure.required_bytes ?? 0)) of memory but the memory limit is "
+-                + "\(Format.memory(failure.budget_bytes ?? 0)). Raise the memory limit in Launch Options."
++            return "模型需要 \(Format.memory(failure.required_bytes ?? 0)) 内存，当前上限为 "
++                + "\(Format.memory(failure.budget_bytes ?? 0))。请在启动选项中提高内存上限。"
+         case ("memory_budget", "device_memory"):
+-            return "It needs \(Format.memory(failure.required_bytes ?? 0)) of memory but this Mac can give it "
+-                + "\(Format.memory(failure.budget_bytes ?? 0)). "
+-                + (autoWeights ? "Set Weights to Auto in Launch Options › Advanced › Memory to load 16-bit weights in 8 bits, "
+-                    + "or choose a smaller model." : "Choose a smaller model.")
++            return "模型需要 \(Format.memory(failure.required_bytes ?? 0)) 内存，本机可提供 "
++                + "\(Format.memory(failure.budget_bytes ?? 0))。"
++                + (autoWeights ? "请在“启动选项 › 高级 › 内存”中将权重设为自动，以 8 位加载 16 位权重，"
++                    + "或选择较小的模型。" : "请选择较小的模型。")
+         case ("context_budget", let bound?):
+             let tokens = ContextLength.figure(failure.plan_context_tokens ?? 0)
+             switch bound {
+             case "max_memory":
+-                return "Its context fits up to \(tokens) tokens within the memory limit. Choose a shorter context length, or raise the memory limit."
++                return "当前内存上限最多容纳 \(tokens) 个词元。请缩短上下文或提高内存上限。"
+             case "disk":
+-                return "Its context fits up to \(tokens) tokens in the SSD cache. Choose a shorter context length, or a larger SSD cache."
++                return "SSD 缓存最多容纳 \(tokens) 个词元。请缩短上下文或增大 SSD 缓存。"
+             default:
+-                return "Its context fits up to \(tokens) tokens on this Mac. Choose a shorter context length, or Auto."
++                return "本机最多容纳 \(tokens) 个词元。请缩短上下文或选择自动。"
+             }
+         case ("host_memory", _):
+-            return "Other apps are using the memory it needs. Quit some, then start it again."
++            return "其他应用正在占用所需的内存，请退出部分应用后重试。"
+         case ("command_memory", _):
+-            return "Another app is using the GPU memory this model needs, such as another Splash server. Quit it, then start again."
++            return "其他应用（如另一个 Splash 服务）正在占用所需的 GPU 内存。请退出后重试。"
+         case ("port", _):
+             return portTaken(port)
+         case ("upgrade", _):
+-            return "Splash is being updated. Wait for the update to finish, then start it again."
++            return "Splash 正在更新，请在更新完成后重新启动模型。"
+         case ("install", _):
+-            return "Splash couldn’t prepare its files: \(failure.message)"
++            return "Splash 无法准备文件：\(failure.message)"
+         case ("model", _):
+-            return "Splash can’t serve this model: \(failure.message)"
++            return "Splash 无法运行此模型：\(failure.message)"
+         case ("internal", _):
+-            return "It stopped: \(failure.message). The log has the details."
++            return "服务已停止：\(failure.message)。详情请查看日志。"
+         case ("configuration", _):
+             return refusedOption(failure.message) ?? failure.message
+         default:
+@@ -890,9 +890,9 @@ struct LiveRequest: Equatable, Identifiable {
+     /// written `written`.
+     nonisolated static func stage(phase: String?, read: Int, written: Int) -> Stage {
+         switch phase {
+-        case "queued": .waiting("Queued")
+-        case "waiting_resources": .waiting("Waiting for memory")
+-        case "waiting_prefix": .waiting("Waiting for a shared prefix")
++        case "queued": .waiting("排队中")
++        case "waiting_resources": .waiting("等待可用内存")
++        case "waiting_prefix": .waiting("等待共享前缀")
+         case "prefill": .reading(read)
+         default: .answering(written)
+         }
+diff --git a/app/Sources/Splash/ServerView.swift b/app/Sources/Splash/ServerView.swift
+index de8371b..4e82227 100644
+--- a/app/Sources/Splash/ServerView.swift
++++ b/app/Sources/Splash/ServerView.swift
+@@ -62,15 +62,15 @@ private struct ServerSections: View {
+                 || state.installer.running || state.keyProblem != nil || !awaitingVision.isEmpty || !awaitingDraft.isEmpty {
+                 GroupedSection {
+                     if let problem = state.keyProblem {
+-                        NoticeRow(title: "Splash can’t use its API key",
+-                                  message: "The Keychain says: \(problem) Allow Splash to use it, then try again.",
+-                                  action: ("Try Again", state.retryKey))
++                        NoticeRow(title: "Splash 无法使用 API 密钥",
++                                  message: "钥匙串提示：\(problem) 请允许 Splash 访问密钥后重试。",
++                                  action: ("重试", state.retryKey))
+                     }
+                     if case .failed(let message) = state.server.phase, let model = state.server.model {
+                         // What its failure says would help: a start that would fit, or, for files on
+                         // this Mac Splash can't serve, the start without the projector or draft
+                         // chosen for them, else taking them off the list.
+-                        NoticeRow(title: "\(state.displayName(of: model)) ran into a problem", message: message,
++                        NoticeRow(title: "\(state.displayName(of: model)) 遇到问题", message: message,
+                                   log: .server, dismiss: state.server.dismissFailure,
+                                   action: state.server.remedy.map { remedy in (remedy.title, { state.retry(model, with: remedy) }) })
+                     }
+@@ -79,21 +79,21 @@ private struct ServerSections: View {
+                         let name = state.displayName(of: failure.model)
+                         switch state.installer.work {
+                         case .download:
+-                            NoticeRow(title: "\(name) couldn’t download", message: failure.message, log: .downloads,
++                            NoticeRow(title: "\(name) 下载失败", message: failure.message, log: .downloads,
+                                       dismiss: state.installer.dismissFailure,
+-                                      action: ("Download Again", { state.download(failure.model) }))
++                                      action: ("重新下载", { state.download(failure.model) }))
+                         case .component(let kind, let model):
+-                            NoticeRow(title: "Couldn’t download \(failure.model) for \(state.displayName(of: model))",
++                            NoticeRow(title: "无法为 \(state.displayName(of: model)) 下载 \(failure.model)",
+                                       message: failure.message, log: .downloads, dismiss: state.installer.dismissFailure,
+-                                      action: state.isInstalled(model) ? ("Download Again", {
++                                      action: state.isInstalled(model) ? ("重新下载", {
+                                           state.downloadComponent(kind, repo: failure.model, for: model)
+                                       }) : nil)
+                         case .check:
+-                            NoticeRow(title: "Splash couldn’t check \(name) for updates", message: failure.message,
++                            NoticeRow(title: "无法检查 \(name) 的更新", message: failure.message,
+                                       log: .downloads, dismiss: state.installer.dismissFailure,
+-                                      action: ("Check Again", { state.checkForUpdates(failure.model) }))
++                                      action: ("重新检查", { state.checkForUpdates(failure.model) }))
+                         case .removal:
+-                            NoticeRow(title: "Splash couldn’t delete \(name)", message: failure.message, log: .downloads,
++                            NoticeRow(title: "无法删除 \(name)", message: failure.message, log: .downloads,
+                                       dismiss: state.installer.dismissFailure)
+                         }
+                     }
+@@ -103,17 +103,17 @@ private struct ServerSections: View {
+                     ForEach(awaitingVision) { model in
+                         // One download at a time, and the model that runs is updated once stopped.
+                         let serving = state.serving(model.id)
+-                        NoticeRow(quietSymbol: "photo", title: "\(state.displayName(of: model.id)) is installed text only",
+-                                  message: "Splash serves its images now. \(serving ? "Stop it, then update" : "Update") it to add its vision tower.",
++                        NoticeRow(quietSymbol: "photo", title: "\(state.displayName(of: model.id)) 仅安装了文本功能",
++                                  message: "Splash 现已支持该模型的视觉功能。\(serving ? "请先停止模型，再更新" : "请更新模型")以添加视觉组件。",
+                                   action: serving || !state.ready || state.installer.running
+-                                      ? nil : ("Update", { state.checkForUpdates(model.id) }))
++                                      ? nil : ("更新", { state.checkForUpdates(model.id) }))
+                     }
+                     ForEach(awaitingDraft) { model in
+                         let serving = state.serving(model.id)
+-                        NoticeRow(quietSymbol: "hare", title: "\(state.displayName(of: model.id)) uses an older draft",
+-                                  message: "Splash has a new draft for it that accepts more tokens a step. \(serving ? "Stop it, then update" : "Update") it to download the draft.",
++                        NoticeRow(quietSymbol: "hare", title: "\(state.displayName(of: model.id)) 使用旧版草稿模型",
++                                  message: "新版草稿模型每步可接受更多词元。\(serving ? "请先停止模型，再更新" : "请更新模型")以下载新版。",
+                                   action: serving || !state.ready || state.installer.running
+-                                      ? nil : ("Update", { state.checkForUpdates(model.id) }))
++                                      ? nil : ("更新", { state.checkForUpdates(model.id) }))
+                     }
+                     if state.installer.running { DownloadRow() }
+                 } header: {
+@@ -126,7 +126,7 @@ private struct ServerSections: View {
+                         ModelRow(model: model) { download = .component($0, model: model.id) }
+                     }
+                 } header: {
+-                    SectionTitle(text: "Models on This Mac")
++                    SectionTitle(text: "本机模型")
+                 } footer: {
+                     otherModels
+                 }
+@@ -138,10 +138,10 @@ private struct ServerSections: View {
+                                  lead: first && !state.installer.running && !state.findingCachedModels && variant == suggestions.first)
+                 }
+             } header: {
+-                if !available.isEmpty { SectionTitle(text: "Available to Download") }
++                if !available.isEmpty { SectionTitle(text: "可下载的模型") }
+             } footer: {
+                 if suggestions.isEmpty, let minimum = state.catalog.minimumMemory {
+-                    Text("The suggested models need a Mac with at least \(minimum) GB of memory; this one has \(Catalog.memory) GB.")
++                    Text("推荐模型至少需要 \(minimum) GB 内存，这台 Mac 有 \(Catalog.memory) GB。")
+                 }
+                 if first { otherModels }
+             }
+@@ -174,9 +174,9 @@ private struct ServerSections: View {
+     /// Ways to models the list doesn't offer: one from Hugging Face by its ID, or files on this Mac.
+     private var otherModels: some View {
+         HStack(spacing: 4) {
+-            Button("Download Another Model…") { download = .model }
++            Button("下载其他模型…") { download = .model }
+                 .disabled(state.installer.running || !state.ready)
+-            Button("Add Local Model…", action: addLocal)
++            Button("添加本地模型…", action: addLocal)
+                 .disabled(!state.ready)
+         }
+         .buttonStyle(.hover)
+@@ -190,8 +190,8 @@ private struct ServerSections: View {
+         panel.canChooseFiles = true
+         panel.canChooseDirectories = true
+         panel.allowedContentTypes = [.folder] + (UTType(filenameExtension: "gguf").map { [$0] } ?? [])
+-        panel.prompt = "Add"
+-        panel.message = "Choose a GGUF file, or the folder of an MLX or GGUF model."
++        panel.prompt = "添加"
++        panel.message = "请选择 GGUF 文件，或 MLX、GGUF 模型所在的文件夹。"
+         guard panel.runModal() == .OK, let url = panel.url else { return }
+         state.addLocal(url)
+     }
+@@ -200,18 +200,18 @@ private struct ServerSections: View {
+     /// looked for and after.
+     private var welcome: some View {
+         VStack(alignment: .leading, spacing: 4) {
+-            Text("Welcome to Splash")
++            Text("欢迎使用 Splash")
+                 .font(.title2.weight(.semibold))
+                 .foregroundStyle(.primary)
+             if state.findingCachedModels {
+                 HStack(spacing: 6) {
+                     ProgressView().controlSize(.small)
+-                    Text("Looking for models already on this Mac…")
++                    Text("正在查找本机已有模型…")
+                 }
+                 .font(.body)
+                 .foregroundStyle(.secondary)
+             } else {
+-                Text("Splash runs AI models privately on this Mac. Download one to get started.")
++                Text("Splash 在这台 Mac 上本地运行 AI 模型。下载一个模型即可开始。")
+                     .font(.body)
+                     .foregroundStyle(.secondary)
+             }
+@@ -282,15 +282,15 @@ private struct ControlBar: View {
+             .help(server.step.note ?? "")
+         case .ready where !server.recovering:
+             HStack(spacing: 4) {
+-                Text(verbatim: "\(server.serving.rawValue) · Port \(server.settings.port)")
+-                    .help(server.asleep ? "It freed its memory while idle and loads again with the next message." : "")
++                Text(verbatim: "\(server.serving.rawValue) · 端口 \(server.settings.port)")
++                    .help(server.asleep ? "闲置时已释放内存，收到下一条消息时会重新加载。" : "")
+                 CopyButton(copy: state.copyAPIAddress)
+                     .buttonStyle(.hover)
+-                    .help("Copy API Address: \(state.apiAddress)")
+-                    .accessibilityLabel("Copy API Address")
++                    .help("复制 API 地址：\(state.apiAddress)")
++                    .accessibilityLabel("复制 API 地址")
+             }
+         case .failed where othersFailure:
+-            Text("Not running")
++            Text("未运行")
+         default:
+             Text(state.serverStatus.phrase)
+         }
+@@ -301,31 +301,31 @@ private struct ControlBar: View {
+         switch server.phase {
+         case .stopped, .failed:
+             Button { if let model = state.selection { state.start(model) } } label: {
+-                Text(failedPicked ? "Try Again" : "Start").frame(maxWidth: 240)
++                Text(failedPicked ? "重试" : "启动").frame(maxWidth: 240)
+             }
+             .buttonStyle(.borderedProminent)
+             .disabled(!(state.selection.map(state.canStart) ?? false))
+         case .starting:
+-            LateButton(title: "Cancel") { state.stop() }
++            LateButton(title: "取消") { state.stop() }
+         case .stopping:
+-            if server.next != nil { LateButton(title: "Cancel") { state.stop() } }
++            if server.next != nil { LateButton(title: "取消") { state.stop() } }
+         case .ready:
+             if let selection = state.selection, selection != server.model {
+-                Button("Stop") { state.stop() }
++                Button("停止") { state.stop() }
+                 Button { state.start(selection) } label: {
+-                    Text("Switch to \(state.displayName(of: selection))").frame(maxWidth: 240)
++                    Text("切换到 \(state.displayName(of: selection))").frame(maxWidth: 240)
+                 }
+                     .buttonStyle(.borderedProminent)
+                     .disabled(!state.canStart(selection))
+             } else {
+                 AgentsPopup()
+-                Button("Stop") { state.stop() }
++                Button("停止") { state.stop() }
+                 if state.optionsChanged, let model = server.model {
+-                    Button("Restart to Apply") { state.start(model) }
++                    Button("重启模型并应用") { state.start(model) }
+                         .buttonStyle(.borderedProminent)
+                         .disabled(!state.canStart(model))
+                 } else {
+-                    Button("Open Chat") { state.section = .chat }.buttonStyle(.borderedProminent)
++                    Button("打开对话") { state.section = .chat }.buttonStyle(.borderedProminent)
+                 }
+             }
+         }
+@@ -360,7 +360,7 @@ private struct ActivitySection: View {
+             RequestLog(requests: state.server.requests, totals: RequestLog.totals(state.server.activity, requests: state.server.requests),
+                        open: advanced)
+         } header: {
+-            SectionTitle(text: "Activity")
++            SectionTitle(text: "运行概况")
+         }
+     }
+ }
+@@ -375,13 +375,13 @@ private struct ActivityFigures: View {
+         let latency = activity.firstToken.map(Format.latency)
+         let memory = activity.memory.map { Format.parts(Format.memory($0)) }
+         HStack(spacing: 0) {
+-            Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "Answering",
+-                   help: "Average since the model started")
+-            Figure(value: activity.reading.map(Format.whole), unit: "tok/s", caption: "Reading prompts",
+-                   help: "Average since the model started")
+-            Figure(value: latency?.0, unit: latency?.1, caption: "To first token", help: "Median since the model started")
+-            Figure(value: context.map(ContextLength.figure), caption: "Context limit", help: "The tokens a conversation can hold")
+-            Figure(value: memory?.0, unit: memory?.1, caption: "Memory", help: "What the engine holds in memory now")
++            Figure(value: activity.generation.map(Format.whole), unit: "tok/s", caption: "正在回答",
++                   help: "模型启动以来的平均值")
++            Figure(value: activity.reading.map(Format.whole), unit: "tok/s", caption: "读取提示词",
++                   help: "模型启动以来的平均值")
++            Figure(value: latency?.0, unit: latency?.1, caption: "首字延迟", help: "模型启动以来的中位数")
++            Figure(value: context.map(ContextLength.figure), caption: "上下文上限", help: "单个对话可容纳的词元数")
++            Figure(value: memory?.0, unit: memory?.1, caption: "内存", help: "推理引擎当前占用的内存")
+         }
+         .padding(.vertical, 6)
+         .animation(Motion.settle, value: activity)
+@@ -396,12 +396,12 @@ struct RequestLog: View {
+     @State var open = false
+ 
+     var body: some View {
+-        DisclosureRow(title: "Requests", open: $open, detail: totals)
++        DisclosureRow(title: "请求", open: $open, detail: totals)
+         if open {
+             ScrollView {
+                 LazyVStack(alignment: .leading, spacing: 0) {
+                     if requests.isEmpty {
+-                        Text("No requests yet.").font(.callout).foregroundStyle(.tertiary).frame(height: 22)
++                        Text("暂无请求。").font(.callout).foregroundStyle(.tertiary).frame(height: 22)
+                     }
+                     ForEach(requests) { request in
+                         RequestRow(request: request)
+@@ -425,9 +425,9 @@ struct RequestLog: View {
+     static func totals(_ activity: Server.Activity, requests: [ServedRequest]) -> String? {
+         guard activity.served > 0 || !requests.isEmpty else { return nil }
+         let running = requests.count(where: \.running)
+-        var parts = [activity.served.formatted(), "\(Format.count(activity.generated)) tokens out", "\(Format.count(activity.read)) in"]
+-        if activity.cached > 0 { parts.append("\(Format.count(activity.cached)) cached") }
+-        if running > 0 { parts.append("\(running) running") }
++        var parts = [activity.served.formatted(), "输出 \(Format.count(activity.generated)) 个词元", "输入 \(Format.count(activity.read))"]
++        if activity.cached > 0 { parts.append("缓存命中 \(Format.count(activity.cached))") }
++        if running > 0 { parts.append("处理中 \(running)") }
+         return parts.joined(separator: " · ")
+     }
+ }
+@@ -446,9 +446,9 @@ private struct RequestRow: View {
+             if let end = request.end {
+                 switch end.outcome {
+                 case .cancelled:
+-                    Text("Cancelled").foregroundStyle(.secondary)
++                    Text("已取消").foregroundStyle(.secondary)
+                 case .retried:
+-                    Text("Run again after the engine restart").foregroundStyle(.secondary)
++                    Text("引擎重启后重新执行").foregroundStyle(.secondary)
+                 case .error:
+                     Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.system(size: 11))
+                     Text(end.message ?? "").foregroundStyle(.secondary)
+@@ -457,20 +457,20 @@ private struct RequestRow: View {
+                     Text(Self.facts(end)).foregroundStyle(.secondary)
+                 }
+             } else if request.gone {
+-                Text("Ended").foregroundStyle(.secondary)
++                Text("已结束").foregroundStyle(.secondary)
+             } else {
+                 let input = request.input ?? 0
+                 ProgressView().controlSize(.mini)
+                 switch request.stage {
+                 case .waiting(let why):
+                     Text(why)
+-                    Text("\(input.formatted()) in").foregroundStyle(.secondary)
++                    Text("输入 \(input.formatted())").foregroundStyle(.secondary)
+                 case .reading(let read):
+-                    Text("Reading \(Int(Double(read) / Double(max(input, 1)) * 100))%")
+-                    Text("\(read.formatted()) of \(input.formatted()) in").foregroundStyle(.secondary)
++                    Text("已读取 \(Int(Double(read) / Double(max(input, 1)) * 100))%")
++                    Text("已读取 \(read.formatted()) / \(input.formatted())").foregroundStyle(.secondary)
+                 case .answering(let written):
+                     Text(tokens(written))
+-                    Text("Answering · \(input.formatted()) in").foregroundStyle(.secondary)
++                    Text("正在回答 · 输入 \(input.formatted())").foregroundStyle(.secondary)
+                 }
+             }
+         }
+@@ -481,23 +481,23 @@ private struct RequestRow: View {
+         .help(request.end?.raw ?? "")
+         .contextMenu {
+             if let line = request.end?.raw {
+-                Button("Copy Line") { NSPasteboard.put(line) }
++                Button("复制此行") { NSPasteboard.put(line) }
+             }
+         }
+     }
+ 
+     private static func facts(_ end: RequestEntry) -> String {
+         [end.rate.map { "\($0.formatted(.number.precision(.fractionLength(1)))) tok/s" },
+-         end.firstToken.map { "first \(Format.seconds($0))" },
+-         end.input.map { "\($0.formatted()) in" },
+-         end.cached.flatMap { $0 > 0 ? "\($0.formatted()) cached" : nil }]
++         end.firstToken.map { "首字 \(Format.seconds($0))" },
++         end.input.map { "输入 \($0.formatted())" },
++         end.cached.flatMap { $0 > 0 ? "缓存命中 \($0.formatted())" : nil }]
+             .compactMap { $0 }.joined(separator: " · ")
+     }
+ }
+ 
+ /// So many tokens, as a request's line says them.
+ private func tokens(_ count: Int) -> String {
+-    "\(count.formatted()) \(count == 1 ? "token" : "tokens")"
++    "\(count.formatted()) 个词元"
+ }
+ 
+ /// The coding agents to open on the model that runs, in the drawer's terminals, in the folder they
+@@ -508,10 +508,10 @@ private struct AgentsPopup: View {
+ 
+     var body: some View {
+         let folder = state.agentFolder?.lastPathComponent
+-        PopupMenu(header: folder.map { "Open in \($0)" } ?? "Open in a Terminal",
++        PopupMenu(header: folder.map { "在 \($0) 中打开" } ?? "在终端中打开",
+                   items: Agent.allCases.map { PopupItem(id: $0.rawValue, title: folder == nil ? "\($0.title)…" : $0.title) }
+-                      + [PopupItem(id: Self.folder, title: "Choose Folder…", separated: true),
+-                         PopupItem(id: Self.copy, title: "Copy API Address", separated: true)],
++                      + [PopupItem(id: Self.folder, title: "选择文件夹…", separated: true),
++                         PopupItem(id: Self.copy, title: "复制 API 地址", separated: true)],
+                   chosen: nil, above: true) { choice in
+             if let agent = Agent(rawValue: choice) {
+                 state.open(agent)
+@@ -522,14 +522,14 @@ private struct AgentsPopup: View {
+             }
+         } label: {
+             HStack(spacing: 4) {
+-                Text("Coding Agents")
++                Text("编程助手")
+                 MenuChevron()
+             }
+             .padding(.horizontal, 10)
+             .padding(.vertical, 5)
+         }
+         .fixedSize()
+-        .help("Open a coding agent in a terminal of the drawer, connected to this model")
++        .help("在下方终端中打开编程助手并连接当前模型")
+     }
+ }
+ 
+@@ -575,15 +575,15 @@ private struct NoticeRow: View {
+             }
+             Spacer(minLength: 12)
+             if let log {
+-                Button("Show Log") { state.showLog(log) }
++                Button("查看日志") { state.showLog(log) }
+             }
+             if let action { Button(action.title, action: action.run) }
+             if let dismiss {
+                 Button(action: dismiss) { Image(systemName: "xmark") }
+                     .buttonStyle(.hover)
+                     .foregroundStyle(.secondary)
+-                    .help("Dismiss")
+-                    .accessibilityLabel("Dismiss")
++                    .help("忽略")
++                    .accessibilityLabel("忽略")
+             }
+         }
+         .padding(.vertical, 4)
+@@ -603,7 +603,7 @@ private struct DownloadRow: View {
+                     .font(.headline)
+                 Spacer()
+                 // A deletion is quick, and cut short it would leave files no one uses.
+-                if installer.work != .removal { Button("Cancel") { installer.cancel() } }
++                if installer.work != .removal { Button("取消") { installer.cancel() } }
+             }
+             if let progress = installer.progress {
+                 ProgressView(value: progress.fraction)
+@@ -621,19 +621,19 @@ private struct DownloadRow: View {
+         let installer = state.installer
+         guard let progress = installer.progress else {
+             if let draft = installer.draftProgress {
+-                return "Downloading its draft: \(Format.size(draft.done)) of \(Format.size(draft.total))"
++                return "正在下载草稿模型：\(Format.size(draft.done)) / \(Format.size(draft.total))"
+             }
+             switch installer.work {
+-            case .download, .component: return "Preparing download…"
+-            case .check: return "Asking Hugging Face…"
+-            case .removal: return "Removing its files…"
++            case .download, .component: return "正在准备下载…"
++            case .check: return "正在查询 Hugging Face…"
++            case .removal: return "正在移除文件…"
+             }
+         }
+-        let amount = "\(Format.size(progress.done)) of \(Format.size(progress.total))"
++        let amount = "\(Format.size(progress.done)) / \(Format.size(progress.total))"
+         guard let remaining = installer.remaining else { return amount }
+-        if remaining < .seconds(60) { return "\(amount) — less than a minute left" }
++        if remaining < .seconds(60) { return "\(amount) · 剩余不到 1 分钟" }
+         let time = remaining.formatted(.units(allowed: [.hours, .minutes], width: .wide, maximumUnitCount: 1))
+-        return "\(amount) — about \(time) left"
++        return "\(amount) · 预计还需 \(time)"
+     }
+ }
+ 
+@@ -646,10 +646,10 @@ private struct WarmupRow: View {
+         let server = state.server
+         VStack(alignment: .leading, spacing: 8) {
+             HStack {
+-                Text("Warming up \(server.model.map(state.displayName(of:)) ?? "")").font(.headline)
++                Text("正在预热 \(server.model.map(state.displayName(of:)) ?? "")").font(.headline)
+                 Spacer()
+                 if let warmup = server.warmup {
+-                    Text("\(warmup.steps_done) of \(warmup.steps) steps").foregroundStyle(.secondary).monospacedDigit()
++                    Text("第 \(warmup.steps_done) / \(warmup.steps) 步").foregroundStyle(.secondary).monospacedDigit()
+                 }
+             }
+             if let warmup = server.warmup {
+@@ -678,10 +678,10 @@ private struct ModelRow: View {
+         let selected = state.selection == model.id
+         let files = state.modelFiles[model.id]
+         // A projector, which Text only leaves out of the start, says so.
+-        let projector = files?.projector.map { _ in state.settings(for: model.id).textOnly ? "projector off (Text only)" : "with projector" }
+-        let detail = ([model.id, model.missing ? "Not found" : model.bytes.map(Format.size), projector,
+-                       files?.draft.map { _ in "with draft" }, files?.lora.map { _ in "LoRA" },
+-                       files?.chatTemplate.map { _ in "custom template" }] as [String?])
++        let projector = files?.projector.map { _ in state.settings(for: model.id).textOnly ? "视觉投影已关闭（仅文本）" : "含视觉投影" }
++        let detail = ([model.id, model.missing ? "未找到" : model.bytes.map(Format.size), projector,
++                       files?.draft.map { _ in "含草稿模型" }, files?.lora.map { _ in "LoRA" },
++                       files?.chatTemplate.map { _ in "自定义模板" }] as [String?])
+             .compactMap { $0 }.joined(separator: " · ")
+         Button { state.selection = model.id } label: {
+             HStack(spacing: 8) {
+@@ -729,36 +729,36 @@ private struct ModelRow: View {
+         .contextMenu { actions }
+         // The question goes where its answer no longer could, as a start begun from the menu bar.
+         .onChange(of: state.canDelete(model.id)) { _, can in if !can { deleting = false } }
+-        .confirmationDialog("Delete \(state.displayName(of: model.id))?", isPresented: $deleting) {
+-            Button("Delete", role: .destructive) { state.delete(model.id) }
++        .confirmationDialog("要删除 \(state.displayName(of: model.id)) 吗？", isPresented: $deleting) {
++            Button("删除", role: .destructive) { state.delete(model.id) }
+         } message: {
+-            Text("This removes the model’s files\(model.bytes.map { " (\(Format.size($0)))" } ?? "") from the Hugging Face cache "
+-                + "used by the splash command and other apps. Splash keeps files shared with other models "
+-                + "and any drafts or LoRA adapters downloaded separately.")
++            Text("这将从 splash 命令和其他应用共用的 Hugging Face 缓存中删除该模型的文件\(model.bytes.map { "（\(Format.size($0))）" } ?? "")。"
++                + "Splash 会保留其他模型共用的文件，"
++                + "以及单独下载的草稿模型和 LoRA 适配器。")
+         }
+     }
+ 
+     /// The row menu and right click offer the same per-model choices.
+     @ViewBuilder private var actions: some View {
+         if model.gguf && model.local {
+-            fileChoice("Vision Projector", \.projector, reset: "Remove Vision Projector",
+-                       message: "Choose the GGUF vision projector for this model, such as mmproj-BF16.gguf.")
++            fileChoice("视觉投影文件", \.projector, reset: "移除视觉投影文件",
++                       message: "选择该模型的 GGUF 视觉投影文件，例如 mmproj-BF16.gguf。")
+         }
+         componentMenu(.draft)
+         componentMenu(.lora)
+-        fileChoice("Chat Template", \.chatTemplate, reset: "Use Default Chat Template",
+-                   message: "Choose a Jinja template for this model. It takes effect the next time the model starts.")
++        fileChoice("对话模板", \.chatTemplate, reset: "使用默认对话模板",
++                   message: "为此模型选择 Jinja 模板，下次启动模型时生效。")
+         Divider()
+         if model.local {
+-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: model.id)]) }
+-            Button("Remove from List") { state.removeLocal(model.id) }
++            Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: model.id)]) }
++            Button("从列表移除") { state.removeLocal(model.id) }
+         } else {
+             let busy = !state.ready || state.installer.running || state.serving(model.id)
+-            Button("Check for Updates") { state.checkForUpdates(model.id) }
++            Button("检查更新") { state.checkForUpdates(model.id) }
+                 .disabled(busy)
+             CopyModelID(id: model.id)
+             Divider()
+-            Button("Delete…", role: .destructive) { deleting = true }
++            Button("删除…", role: .destructive) { deleting = true }
+                 .disabled(!state.canDelete(model.id))
+         }
+     }
+@@ -780,7 +780,7 @@ private struct ModelRow: View {
+         }
+         return Menu(kind.title) {
+             let installed = state.components(kind)
+-            option(kind == .draft ? "Automatic" : "None", nil)
++            option(kind == .draft ? "自动" : "无", nil)
+             if let current = selection.wrappedValue, !installed.contains(where: { $0.path == current }) {
+                 option(URL(filePath: current).lastPathComponent, current).help(current)
+             }
+@@ -788,12 +788,12 @@ private struct ModelRow: View {
+                 option(item.repo, item.path).help(item.path)
+             }
+             Divider()
+-            Button("Choose Local Folder…") {
+-                let message = kind == .draft ? "Choose the folder of a DFlash2 draft for this model."
+-                    : "Choose a PEFT folder containing adapter_config.json and adapter_model.safetensors."
++            Button("选择本地文件夹…") {
++                let message = kind == .draft ? "选择此模型的 DFlash2 草稿模型文件夹。"
++                    : "选择包含 adapter_config.json 和 adapter_model.safetensors 的 PEFT 文件夹。"
+                 choose(selection, directory: true, message: message)
+             }
+-            Button("Download from Hugging Face…") { download(kind) }
++            Button("从 Hugging Face 下载…") { download(kind) }
+                 .disabled(state.installer.running || !state.ready)
+         }
+         .disabled(changing || state.removing(model.id))
+@@ -807,11 +807,11 @@ private struct ModelRow: View {
+         if let path = file.wrappedValue {
+             Menu(title) {
+                 Text(URL(filePath: path).lastPathComponent).help(path)
+-                Button("Change…") { choose(file, projector: key == \.projector, message: message) }
++                Button("更改…") { choose(file, projector: key == \.projector, message: message) }
+                 Button(reset) { file.wrappedValue = nil }
+             }
+         } else {
+-            Button("Choose \(title)…") { choose(file, projector: key == \.projector, message: message) }
++            Button("选择\(title)…") { choose(file, projector: key == \.projector, message: message) }
+         }
+     }
+ 
+@@ -828,7 +828,7 @@ private struct ModelRow: View {
+             let url = URL(filePath: model.id)
+             panel.directoryURL = model.id.hasSuffix(".gguf") ? url.deletingLastPathComponent() : url
+         }
+-        panel.prompt = "Choose"
++        panel.prompt = "选择"
+         panel.message = message
+         guard panel.runModal() == .OK, let url = panel.url else { return }
+         file.wrappedValue = url.path
+@@ -837,10 +837,10 @@ private struct ModelRow: View {
+     /// What the server does with this model, if anything.
+     private var phase: String? {
+         let server = state.server
+-        if server.next == model.id && server.model != model.id { return "Up next" }
++        if server.next == model.id && server.model != model.id { return "即将开始" }
+         guard server.running, server.model == model.id, server.phase != .stopped else { return nil }
+         // Switched away from, it says Stopping…: the next model's own row says Up next.
+-        if server.phase == .stopping, server.next != model.id { return "Stopping…" }
++        if server.phase == .stopping, server.next != model.id { return "正在停止…" }
+         return state.serverStatus.phrase
+     }
+ }
+@@ -853,15 +853,15 @@ private struct SuggestedRow: View {
+ 
+     var body: some View {
+         LabeledContent {
+-            Button("Download") { state.download(variant.id) }
++            Button("下载") { state.download(variant.id) }
+                 .disabled(state.installer.running || !state.ready)
+-                .help(state.downloadStatus.map { "One at a time: \($0)" } ?? "")
++                .help(state.downloadStatus.map { "每次只能下载一个：\($0)" } ?? "")
+                 .prominent(lead)
+         } label: {
+             // The anatomy of a model row.
+             VStack(alignment: .leading, spacing: 2) {
+                 Text(variant.name)
+-                Text(([recommended ? "Recommended" : nil, variant.about, Format.size(Format.gigabytes(variant.size))]
++                Text(([recommended ? "推荐" : nil, variant.about, Format.size(Format.gigabytes(variant.size))]
+                     as [String?]).compactMap { $0 }.joined(separator: " · "))
+                     .font(.callout)
+                     .foregroundStyle(.secondary)
+@@ -892,7 +892,7 @@ private struct CopyModelID: View {
+     let id: String
+ 
+     var body: some View {
+-        Button("Copy Model ID") { NSPasteboard.put(id) }
++        Button("复制模型 ID") { NSPasteboard.put(id) }
+     }
+ }
+ 
+@@ -938,21 +938,21 @@ private struct DownloadSheet: View {
+     var body: some View {
+         Form {
+             Section {
+-                TextField(target == .model ? "Model" : "Repository", text: $input, prompt: Text(prompt))
++                TextField(target == .model ? "模型" : "仓库", text: $input, prompt: Text(prompt))
+                     .monospaced()
+                     .focused($focused)
+                     .onSubmit(download)
+             } header: {
+                 switch target {
+-                case .model: Text("Download Another Model").font(.headline)
+-                case .component(let kind, _): Text("Download \(kind.title)").font(.headline)
++                case .model: Text("下载其他模型").font(.headline)
++                case .component(let kind, _): Text("下载\(kind.title)").font(.headline)
+                 }
+             } footer: {
+                 switch target {
+                 case .model:
+-                    Text("Any Hugging Face model Splash runs, such as unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M.")
++                    Text("输入 Splash 支持的 Hugging Face 模型，例如 unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M。")
+                 case .component(_, let model):
+-                    Text("Takes effect the next time \(state.displayName(of: model)) starts.")
++                    Text("下次启动 \(state.displayName(of: model)) 时生效。")
+                 }
+             }
+         }
+@@ -960,18 +960,18 @@ private struct DownloadSheet: View {
+         .frame(width: 480)
+         .onAppear { focused = true }
+         .toolbar {
+-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
++            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+             ToolbarItem(placement: .confirmationAction) {
+-                Button("Download", action: download).disabled(id == nil)
++                Button("下载", action: download).disabled(id == nil)
+             }
+         }
+     }
+ 
+     private var prompt: String {
+         switch target {
+-        case .model: "owner/model or owner/model:variant"
++        case .model: "owner/model 或 owner/model:variant"
+         case .component(.draft, _): "owner/name"
+-        case .component(.lora, _): "owner/name or owner/name:de/peft"
++        case .component(.lora, _): "owner/name 或 owner/name:de/peft"
+         }
+     }
+ 
+diff --git a/app/Sources/Splash/SplashApp.swift b/app/Sources/Splash/SplashApp.swift
+index 262f47a..7aa4c2a 100644
+--- a/app/Sources/Splash/SplashApp.swift
++++ b/app/Sources/Splash/SplashApp.swift
+@@ -36,17 +36,17 @@ struct SplashCommands: Commands {
+     var body: some Commands {
+         let shows = state.windowShows
+         CommandGroup(after: .appInfo) {
+-            Button("Check for Updates…") { updates.check() }
++            Button("检查更新…") { updates.check() }
+                 .disabled(!updates.canCheck)
+         }
+         CommandGroup(after: .pasteboard) {
+             // In what the drawer shows: a terminal, a log.
+-            Button("Find…") { state.drawer.find() }
++            Button("查找…") { state.drawer.find() }
+                 .keyboardShortcut("f")
+                 .disabled(!state.available || !shows || !state.showsDrawer)
+         }
+         CommandGroup(replacing: .newItem) {
+-            Button("New Chat") {
++            Button("新建对话") {
+                 inWindow {
+                     state.section = .chat
+                     state.newChat()
+@@ -59,17 +59,17 @@ struct SplashCommands: Commands {
+         // The toolbar holds the switch to the Chat and the Server's button; it is not to be
+         // hidden. The sidebar is.
+         CommandGroup(replacing: .toolbar) {
+-            Button(shows && state.showsSidebar ? "Hide Sidebar" : "Show Sidebar") {
++            Button(shows && state.showsSidebar ? "隐藏侧边栏" : "显示侧边栏") {
+                 if shows { state.toggleSidebar() } else { inWindow { state.showsSidebar = true } }
+             }
+             .keyboardShortcut("b")
+             .disabled(!state.available || state.section == .server)
+-            Button(shows && state.showsDrawer ? "Hide Terminal and Logs" : "Show Terminal and Logs") {
++            Button(shows && state.showsDrawer ? "隐藏终端和日志" : "显示终端和日志") {
+                 if shows { state.toggleDrawer() } else { inWindow { state.showDrawer(state.drawer.part) } }
+             }
+             .keyboardShortcut("j")
+             .disabled(!state.available)
+-            Button("New Terminal") {
++            Button("新建终端") {
+                 inWindow {
+                     state.newTerminal()
+                     state.showDrawer(.terminal)
+@@ -78,16 +78,16 @@ struct SplashCommands: Commands {
+             .keyboardShortcut("t", modifiers: [.command, .shift])
+             .disabled(!state.available)
+             Divider()
+-            Button("Server") { inWindow { state.section = .server } }
++            Button("服务") { inWindow { state.section = .server } }
+                 .keyboardShortcut("1")
+                 .disabled(!state.available)
+-            Button("Chat") { inWindow { state.section = .chat } }
++            Button("对话") { inWindow { state.section = .chat } }
+                 .keyboardShortcut("2")
+                 .disabled(!state.available)
+         }
+         CommandGroup(replacing: .help) {
+-            Button("Show Server Log") { Self.open(state.server.log) }
+-            Button("Show Download Log") { Self.open(state.installer.log) }
++            Button("显示服务日志") { Self.open(state.server.log) }
++            Button("显示下载日志") { Self.open(state.installer.log) }
+         }
+     }
+ 
+@@ -120,8 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+     override convenience init() {
+         guard let runtime = Runtime.locate() else {
+             let alert = NSAlert()
+-            alert.messageText = "Splash is damaged"
+-            alert.informativeText = "Its runtime is missing. Download Splash again."
++            alert.messageText = "Splash 已损坏"
++            alert.informativeText = "缺少运行环境，请重新下载 Splash。"
+             alert.runModal()
+             exit(1)
+         }
+@@ -249,10 +249,10 @@ private final class QuitQuestion: NSObject {
+             return
+         }
+         let alert = NSAlert()
+-        alert.messageText = "Quit Splash?"
++        alert.messageText = "要退出 Splash 吗？"
+         alert.informativeText = message
+         // Return chooses the first, Escape Cancel, as AppKit gives an alert's buttons.
+-        for (title, action) in [("Quit", #selector(quitChosen)), ("Cancel", #selector(cancelChosen))] {
++        for (title, action) in [("退出", #selector(quitChosen)), ("取消", #selector(cancelChosen))] {
+             let button = alert.addButton(withTitle: title)
+             button.target = self
+             button.action = action
+diff --git a/app/Sources/Splash/Transcript.swift b/app/Sources/Splash/Transcript.swift
+index bd0c5aa..f89dbfb 100644
+--- a/app/Sources/Splash/Transcript.swift
++++ b/app/Sources/Splash/Transcript.swift
+@@ -150,7 +150,7 @@ struct TranscriptMessage: Encodable, Equatable {
+         line = message.role == .assistant ? ReplyLine(message, live: live, asleep: asleep) : nil
+         self.live = live != nil
+         details = [message.model.map(name), message.tokensPerSecond.map { "\(Format.whole($0)) tok/s" },
+-                   message.stopped == true ? "Stopped" : nil]
++                   message.stopped == true ? "已停止" : nil]
+             .compactMap { $0 }.joined(separator: " · ")
+     }
+ 
+@@ -204,16 +204,16 @@ extension ReplyLine {
+         let waiting = message.text.isEmpty ? live : nil
+         if let live = waiting, message.reasoning.isEmpty {
+             // After the idle release, the model loads again before it reads.
+-            verb = asleep ? "Loading into memory" : "Reading"
++            verb = asleep ? "正在载入内存" : "正在读取"
+             facts = asleep ? nil : live.read.map { "\(Int($0 * 100))%" }
+             since = facts == nil ? live.asked : nil
+         } else if let started = waiting?.thinking {
+-            verb = "Thinking"
++            verb = "思考"
+             facts = nil
+             since = started
+         } else if !message.reasoning.isEmpty {
+-            verb = "Thinking"
+-            let facts = [message.reasoningTokens.map { "\(Format.count($0)) tokens" }, message.thinkingTime.map(Format.seconds)]
++            verb = "思考"
++            let facts = [message.reasoningTokens.map { "\(Format.count($0)) 个词元" }, message.thinkingTime.map(Format.seconds)]
+                 .compactMap { $0 }.joined(separator: " · ")
+             self.facts = facts.isEmpty ? nil : facts
+             since = nil
+diff --git a/app/Sources/Splash/Transcript/markdown.js b/app/Sources/Splash/Transcript/markdown.js
+index 3466e22..41feee3 100644
+--- a/app/Sources/Splash/Transcript/markdown.js
++++ b/app/Sources/Splash/Transcript/markdown.js
+@@ -193,7 +193,7 @@ const markdown = (() => {
+   function code(source, language, open) {
+     const text = source.replace(/\n$/, '');
+     return `<figure class="code"><figcaption><span>${escape(language)}</span>` +
+-      `<button type="button" class="hover copy-code" title="Copy" aria-label="Copy Code">${copyGlyphs}</button></figcaption>` +
++      `<button type="button" class="hover copy-code" title="复制" aria-label="复制代码">${copyGlyphs}</button></figcaption>` +
+       `<pre><code>${open ? escape(text) : highlighted(text, language)}</code></pre></figure>`;
+   }
+ 
+diff --git a/app/Sources/Splash/Transcript/transcript.html b/app/Sources/Splash/Transcript/transcript.html
+index 1f9947b..f606b92 100644
+--- a/app/Sources/Splash/Transcript/transcript.html
++++ b/app/Sources/Splash/Transcript/transcript.html
+@@ -3,7 +3,7 @@
+      Nothing loads from the network: scripts come from this folder, and the app adds markdown-it
+      and highlight.js from its runtime; images are the user's own, which the app serves
+      (chat-image:). -->
+-<html lang="en">
++<html lang="zh-Hans">
+ <meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: chat-image:">
+ <meta name="color-scheme" content="light dark">
+@@ -11,7 +11,7 @@
+ <link rel="stylesheet" href="markdown.css">
+ <link rel="stylesheet" href="transcript.css">
+ <main id="messages"></main>
+-<button id="latest" class="hover" type="button" title="Scroll to Latest" aria-label="Scroll to Latest" aria-hidden="true" tabindex="-1">
++<button id="latest" class="hover" type="button" title="跳到最新消息" aria-label="跳到最新消息" aria-hidden="true" tabindex="-1">
+   <span class="glyph down"></span>
+ </button>
+ <script src="page.js"></script>
+diff --git a/app/Sources/Splash/Transcript/transcript.js b/app/Sources/Splash/Transcript/transcript.js
+index e8af31d..bea27d3 100644
+--- a/app/Sources/Splash/Transcript/transcript.js
++++ b/app/Sources/Splash/Transcript/transcript.js
+@@ -35,8 +35,8 @@ const transcript = (() => {
+     '<div class="thought"><div class="fold"><div class="reasoning"><div class="text"><div></div></div></div></div></div></div>' +
+     '<div class="markdown"></div>' +
+     '<p class="error"><span class="glyph warning"></span><span class="message"></span></p>' +
+-    '<div class="actions"><button type="button" class="hover copy-reply" title="Copy" aria-label="Copy Reply">' + markdown.copyGlyphs +
+-    '</button><button type="button" class="hover again" aria-label="Ask Again"><span class="glyph again"></span></button>' +
++    '<div class="actions"><button type="button" class="hover copy-reply" title="复制" aria-label="复制回复">' + markdown.copyGlyphs +
++    '</button><button type="button" class="hover again" aria-label="重新提问"><span class="glyph again"></span></button>' +
+     '<span class="details"></span></div>';
+ 
+   // Draws `message`; a reply's Markdown `later` where it is above a conversation's first screen.
+diff --git a/install/suggested-models.tsv b/install/suggested-models.tsv
+index 44c117e..a88fe42 100644
+--- a/install/suggested-models.tsv
++++ b/install/suggested-models.tsv
+@@ -6,22 +6,22 @@
+ # among the models, the same for every variant of a name. The app offers, per
+ # name, the variant with the most MEMORY that the Mac has; README.md's Models
+ # table must list only these IDs.
+-unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M	Qwen4-35B-A3B	24	37	Newest, 1M-token context
+-mlx-community/Qwen4-35B-A3B-4bit	Qwen4-35B-A3B	24	33	Newest, 1M-token context
+-unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M	Qwen3.6-35B-A3B	36	24	Fast all-rounder
+-mlx-community/Qwen3.6-35B-A3B-4bit	Qwen3.6-35B-A3B	36	21	Fast all-rounder
+-unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL	Qwen3.6-35B-A3B	24	14	Fast all-rounder
+-unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M	Qwen3.8-27B	36	21	Strongest at this size, slower
+-mlx-community/Qwen3.8-27B-4bit	Qwen3.8-27B	36	20	Strongest at this size, slower
+-unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS	Qwen3.8-27B	24	16	Strongest at this size, slower
+-ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:IQ3_S	Qwen3.8-Flash-Next	96	86	Most capable
+-ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0	Qwen3.8-Flash-Next	64	69	Most capable
+-mlx-community/Qwen3.8-Flash-Next-4bit	Qwen3.8-Flash-Next	96	113	Most capable
+-unsloth/flint-GGUF:UD-Q4_K_XL	Flint	48	26	Text only
+-mlx-community/flint-mixed-3-4bit	Flint	36	18	Text only
+-unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M	Inkling-2-Mini	36	18	Agentic all-rounder
+-mlx-community/Inkling-2-Mini-4bit	Inkling-2-Mini	36	18	Agentic all-rounder
+-unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS	Inkling-2-Mini	24	13	Agentic all-rounder
+-unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL	Ornith-1.5-122B	128	82	Largest model
+-ornith-ai/Ornith-1.5-122B-MLX-4bit	Ornith-1.5-122B	128	71	Largest model
+-prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0	Ternary-Bonsai-2.5-27B	24	12	Agentic, smallest download
++unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M	Qwen4-35B-A3B	24	37	最新模型，支持 100 万词元上下文
++mlx-community/Qwen4-35B-A3B-4bit	Qwen4-35B-A3B	24	33	最新模型，支持 100 万词元上下文
++unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q4_K_M	Qwen3.6-35B-A3B	36	24	响应快速的通用模型
++mlx-community/Qwen3.6-35B-A3B-4bit	Qwen3.6-35B-A3B	36	21	响应快速的通用模型
++unsloth/Qwen3.6-35B-A3B-GGUF:UD-Q2_K_XL	Qwen3.6-35B-A3B	24	14	响应快速的通用模型
++unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M	Qwen3.8-27B	36	21	同规模中能力最强，速度较慢
++mlx-community/Qwen3.8-27B-4bit	Qwen3.8-27B	36	20	同规模中能力最强，速度较慢
++unsloth/Qwen3.8-27B-GGUF:UD-IQ3_XXS	Qwen3.8-27B	24	16	同规模中能力最强，速度较慢
++ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:IQ3_S	Qwen3.8-Flash-Next	96	86	综合能力最强
++ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF:Q2_0	Qwen3.8-Flash-Next	64	69	综合能力最强
++mlx-community/Qwen3.8-Flash-Next-4bit	Qwen3.8-Flash-Next	96	113	综合能力最强
++unsloth/flint-GGUF:UD-Q4_K_XL	Flint	48	26	仅支持文本
++mlx-community/flint-mixed-3-4bit	Flint	36	18	仅支持文本
++unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M	Inkling-2-Mini	36	18	擅长工具调用的通用模型
++mlx-community/Inkling-2-Mini-4bit	Inkling-2-Mini	36	18	擅长工具调用的通用模型
++unsloth/Inkling-2-Mini-GGUF:UD-IQ3_XXS	Inkling-2-Mini	24	13	擅长工具调用的通用模型
++unsloth/Ornith-1.5-122B-GGUF:UD-Q4_K_XL	Ornith-1.5-122B	128	82	规模最大的模型
++ornith-ai/Ornith-1.5-122B-MLX-4bit	Ornith-1.5-122B	128	71	规模最大的模型
++prism-ml/Ternary-Bonsai-2.5-27B-GGUF:PQ2_0	Ternary-Bonsai-2.5-27B	24	12	支持工具调用，下载量最小
+diff --git a/server/chat.html b/server/chat.html
+index 5247564..0dca39e 100644
+--- a/server/chat.html
++++ b/server/chat.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="en">
++<html lang="zh-Hans">
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Splash</title>
+@@ -185,49 +185,49 @@
+   <div class="brand">
+     <img src="favicon.ico" alt="">
+     Splash
+-    <button id="sidebar-close" type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls="sidebar" aria-expanded="true">
++    <button id="sidebar-close" type="button" aria-label="收起侧边栏" title="收起侧边栏" aria-controls="sidebar" aria-expanded="true">
+       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m7-12-3 3 3 3"/></svg>
+     </button>
+   </div>
+   <button id="new-chat" type="button">
+     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M18 2v8M14 6h8"/></svg>
+-    New chat
++    新建对话
+   </button>
+-  <div class="recent-label">Recents</div>
+-  <nav id="recents" aria-label="Recent chats"></nav>
+-  <label id="credentials" hidden>This server needs an API key
+-    <input id="api-key" type="password" autocomplete="off" spellcheck="false" aria-label="API key">
++  <div class="recent-label">最近对话</div>
++  <nav id="recents" aria-label="最近对话"></nav>
++  <label id="credentials" hidden>此服务需要 API 密钥
++    <input id="api-key" type="password" autocomplete="off" spellcheck="false" aria-label="API 密钥">
+   </label>
+ </aside>
+-<button id="sidebar-open" type="button" aria-label="Open sidebar" title="Open sidebar" aria-controls="sidebar" aria-expanded="false">
++<button id="sidebar-open" type="button" aria-label="展开侧边栏" title="展开侧边栏" aria-controls="sidebar" aria-expanded="false">
+   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m4-12 3 3-3 3"/></svg>
+ </button>
+ <div id="scrim"></div>
+ <header id="mobile-header">
+-  <button id="menu" type="button" aria-label="Open sidebar" aria-controls="sidebar" aria-expanded="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
++  <button id="menu" type="button" aria-label="展开侧边栏" aria-controls="sidebar" aria-expanded="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+   <div class="brand">Splash</div>
+-  <button id="mobile-new" type="button" aria-label="New chat"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M18 2v8M14 6h8"/></svg></button>
++  <button id="mobile-new" type="button" aria-label="新建对话"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M18 2v8M14 6h8"/></svg></button>
+ </header>
+ <main><div id="chat"></div></main>
+ <form id="form">
+-  <button id="scroll-bottom" type="button" hidden aria-label="Jump to latest message">&#8595; Jump to latest</button>
+-  <button id="attach" type="button" aria-label="Add images or PDFs" title="Add images or PDFs">
++  <button id="scroll-bottom" type="button" hidden aria-label="跳到最新消息">&#8595; 跳到最新消息</button>
++  <button id="attach" type="button" aria-label="添加图片或 PDF" title="添加图片或 PDF">
+     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+   </button>
+   <input id="file-input" type="file" accept="image/*,application/pdf" multiple hidden>
+   <div class="composer">
+-    <div id="attachments" aria-label="Attachments"></div>
+-    <textarea id="input" rows="1" placeholder="Message Splash" autofocus></textarea>
++    <div id="attachments" aria-label="附件"></div>
++    <textarea id="input" rows="1" placeholder="给 Splash 发消息" autofocus></textarea>
+   </div>
+   <div class="toolbar">
+-    <label class="effort" id="thinking"><span>Thinking</span>
+-      <select id="effort" aria-label="Thinking effort">
+-        <option value="">Auto</option>
+-        <option value="none">Off</option>
++    <label class="effort" id="thinking"><span>思考</span>
++      <select id="effort" aria-label="思考深度">
++        <option value="">自动</option>
++        <option value="none">关闭</option>
+       </select>
+       <svg class="effort-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+     </label>
+-    <button id="send" aria-label="Send">&#8593;</button>
++    <button id="send" aria-label="发送">&#8593;</button>
+   </div>
+ </form>
+ 
+@@ -281,7 +281,7 @@
+       // The fence that still streams shows its code as it is (renderMarkdown).
+       const code = renderCode(tokens, index, index === env.open ? {...options, highlight: null} : options, env, self);
+       return '<div class="code-block"><div class="code-toolbar"><span class="code-language">' + language +
+-        '</span><button type="button" class="copy-code" title="Copy code" aria-label="Copy code" aria-live="polite">' + copyIcons.copy + '</button></div>' +
++        '</span><button type="button" class="copy-code" title="复制代码" aria-label="复制代码" aria-live="polite">' + copyIcons.copy + '</button></div>' +
+         code + '</div>';
+     };
+   }
+@@ -346,7 +346,7 @@
+   }
+ 
+   function effortTitle(value) {
+-    return value === 'xhigh' ? 'Extra High' : value[0].toUpperCase() + value.slice(1);
++    return ({minimal:'最低', low:'低', medium:'中', high:'高', xhigh:'极高', max:'最高', none:'关闭', on:'开启'})[value] ?? value;
+   }
+ 
+   // The menu of the model's efforts, from its reasoning in /v1/models: Auto,
+@@ -356,11 +356,11 @@
+   // markup's Auto and Off.
+   function showEfforts(reasoning) {
+     thinking.hidden = reasoning.thinks === null;
+-    const auto = reasoning.thinks === false ? 'Off' : reasoning.default && effortTitle(reasoning.default);
++    const auto = reasoning.thinks === false ? '关闭' : reasoning.default && effortTitle(reasoning.default);
+     const choices = thinking.hidden ? [] : [
+-      ['', auto ? `Auto (${auto})` : 'Auto'],
++      ['', auto ? `自动（${auto}）` : '自动'],
+       ...[...reasoning.efforts].reverse().map(value => [value, effortTitle(value)]),
+-      ['none', 'Off'],
++      ['none', '关闭'],
+     ];
+     effort.replaceChildren(...choices.map(([value, title]) => {
+       const option = document.createElement('option');
+@@ -576,17 +576,17 @@
+         document.body.append(field);
+         try {
+           field.select();
+-          if (!document.execCommand('copy')) throw new Error('Copy failed');
++          if (!document.execCommand('copy')) throw new Error('复制失败');
+         } finally {
+           field.remove();
+           button.focus({preventScroll: true});
+         }
+       }
+       button.innerHTML = copyIcons.success;
+-      status = 'Copied!';
++      status = '已复制';
+     } catch {
+       button.innerHTML = copyIcons.error;
+-      status = 'Copy failed';
++      status = '复制失败';
+     }
+     button.title = status;
+     button.setAttribute('aria-label', status);
+@@ -628,7 +628,7 @@
+     const details = document.createElement('details');
+     details.open = live;
+     details.hidden = !message.reasoning_content;
+-    details.innerHTML = '<summary>Thinking</summary><div class="reasoning"></div>';
++    details.innerHTML = '<summary>思考</summary><div class="reasoning"></div>';
+     const reasoning = details.querySelector('.reasoning');
+     reasoning.textContent = message.reasoning_content || '';
+     reasoning.addEventListener('scroll', () => updateReasoningFade(reasoning), {passive: true});
+@@ -638,12 +638,12 @@
+     renderMarkdown(content, message.content || '');
+     content.addEventListener('click', event => {
+       const button = event.target.closest('.copy-code');
+-      if (button) copyText(button, button.closest('.code-block').querySelector('code').textContent, 'Copy code');
++      if (button) copyText(button, button.closest('.code-block').querySelector('code').textContent, '复制代码');
+     });
+     const waiting = document.createElement('div');
+     waiting.className = 'waiting';
+     waiting.hidden = !live || Boolean(message.content || message.reasoning_content);
+-    waiting.setAttribute('aria-label', 'Generating response');
++    waiting.setAttribute('aria-label', '正在生成回复');
+     const stats = document.createElement('div');
+     stats.className = 'stats';
+     stats.hidden = !message.tps;
+@@ -652,11 +652,11 @@
+     copy.type = 'button';
+     copy.className = 'copy-markdown';
+     copy.innerHTML = copyIcons.copy;
+-    copy.title = 'Copy reply as Markdown';
++    copy.title = '以 Markdown 格式复制回复';
+     copy.hidden = !message.content;
+-    copy.setAttribute('aria-label', 'Copy reply as Markdown');
++    copy.setAttribute('aria-label', '以 Markdown 格式复制回复');
+     copy.setAttribute('aria-live', 'polite');
+-    copy.addEventListener('click', () => copyText(copy, message.content, 'Copy reply as Markdown'));
++    copy.addEventListener('click', () => copyText(copy, message.content, '以 Markdown 格式复制回复'));
+     const footer = document.createElement('div');
+     footer.className = 'message-footer';
+     footer.hidden = stats.hidden && copy.hidden;
+@@ -682,7 +682,7 @@
+         images.forEach(url => {
+           const image = document.createElement('img');
+           image.src = url;
+-          image.alt = 'Attached image';
++          image.alt = '已添加的图片';
+           gallery.append(image);
+         });
+         files.forEach(name => gallery.append(fileChip('user-file', name, 'PDF')));
+@@ -699,7 +699,7 @@
+     if (!messages.length) {
+       const empty = document.createElement('div');
+       empty.id = 'empty';
+-      empty.textContent = 'How can I help?';
++      empty.textContent = '有什么可以帮你？';
+       chat.append(empty);
+     } else messages.forEach(message => addMessage(message));
+     scrollToLatest();
+@@ -720,8 +720,8 @@
+       const remove = document.createElement('button');
+       remove.type = 'button';
+       remove.className = 'recent-delete';
+-      remove.setAttribute('aria-label', `Delete chat: ${conversation.title}`);
+-      remove.title = 'Delete chat';
++      remove.setAttribute('aria-label', `删除对话：${conversation.title}`);
++      remove.title = '删除对话';
+       remove.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>';
+       remove.disabled = Boolean(controller);
+       remove.addEventListener('click', () => deleteChat(conversation.id));
+@@ -733,7 +733,7 @@
+   function deleteChat(id) {
+     if (controller) return;
+     const conversation = conversations.find(item => item.id === id);
+-    if (!conversation || !window.confirm(`Delete chat "${conversation.title}"? This cannot be undone.`)) return;
++    if (!conversation || !window.confirm(`要删除对话“${conversation.title}”吗？此操作无法撤销。`)) return;
+     conversations = conversations.filter(conversation => conversation.id !== id);
+     if (activeId === id) newChat();
+     save();
+@@ -806,10 +806,10 @@
+       const pdf = attachment.type === 'application/pdf';
+       const item = document.createElement('div');
+       item.className = pdf ? 'attachment pdf' : 'attachment';
+-      const name = attachment.name || (pdf ? 'Attached PDF' : 'Attached image');
++      const name = attachment.name || (pdf ? '已添加的 PDF' : '已添加的图片');
+       const limit = overLimit(attachment);
+-      item.title = limit ? `${name} is larger than the model’s ${size(limit)} limit` : name;
+-      const status = attachment.error ? 'Read failed' : limit ? 'Too large' : null;
++      item.title = limit ? `${name} 超过模型的大小上限 ${size(limit)}` : name;
++      const status = attachment.error ? '读取失败' : limit ? '文件过大' : null;
+       let preview;
+       if (pdf) {
+         preview = fileChip('attachment-file', name, status ?? size(attachment.bytes), Boolean(status));
+@@ -820,13 +820,13 @@
+       } else {
+         preview = document.createElement('span');
+         preview.className = `attachment-status${status ? ' error' : ''}`;
+-        preview.textContent = status ?? 'Loading…';
++        preview.textContent = status ?? '正在加载…';
+         preview.setAttribute('role', 'status');
+       }
+       const remove = document.createElement('button');
+       remove.type = 'button';
+       remove.className = 'remove-attachment';
+-      remove.setAttribute('aria-label', `Remove ${name}`);
++      remove.setAttribute('aria-label', `移除 ${name}`);
+       remove.textContent = '\u00d7';
+       remove.addEventListener('click', () => {
+         attachments = attachments.filter(value => value !== attachment);
+@@ -897,7 +897,7 @@
+ 
+   function setRunning(running) {
+     send.textContent = running ? '\u25a0' : '\u2191';
+-    send.setAttribute('aria-label', running ? 'Stop' : 'Send');
++    send.setAttribute('aria-label', running ? '停止' : '发送');
+     effort.disabled = running;
+     attach.disabled = running;
+     $('#new-chat').disabled = running;
+@@ -990,12 +990,12 @@
+         if (done) break;
+       }
+       if (buffer) doneEvent ||= consume(buffer, assistant, box);
+-      if (!doneEvent) throw new Error('Connection closed early');
++      if (!doneEvent) throw new Error('连接提前断开');
+       // Whole, the reply highlights a fence it left open.
+       renderMarkdown(box.querySelector('.content'), assistant.content);
+       box.querySelector('.waiting').hidden = true;
+       messages.push(assistant);
+-      persist(text || pendingAttachments[0]?.name || 'Image');
++      persist(text || pendingAttachments[0]?.name || '图片');
+     } catch (error) {
+       messages.pop();
+       userBox.remove();
